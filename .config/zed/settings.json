@@ -13,7 +13,7 @@
   "disable_ai": false,
   "ui_font_family": "JetBrainsMono Nerd Font",
   "minimap": {
-    "show": "never"
+    "show": "never",
   },
   "base_keymap": "VSCode",
   "vim_mode": true,
@@ -24,16 +24,23 @@
   "theme": {
     "mode": "system",
     "light": "Kanagawa",
-    "dark": "Kanagawa"
+    "dark": "Kanagawa Wave",
   },
   "features": {
-    "edit_prediction_provider": "copilot"
+    "edit_prediction_provider": "copilot",
   },
   "agent": {
     "default_model": {
       "provider": "copilot_chat",
-      "model": "claude-sonnet-4.5"
-    }
+      "model": "claude-sonnet-4.5",
+    },
+  },
+  "agent_servers": {
+    "OpenCode": {
+      "type": "custom",
+      "command": "/opt/homebrew/bin/OpenCode",
+      "args": ["acp"],
+    },
   },
   "languages": {
     "PHP": {
@@ -43,20 +50,20 @@
           "command": "bash",
           "arguments": [
             "-c",
-            "cat > {buffer_path} && ./vendor/bin/pint --quiet {buffer_path} && cat {buffer_path}"
-          ]
-        }
-      }
+            "cat > {buffer_path} && ./vendor/bin/pint --quiet {buffer_path} && cat {buffer_path}",
+          ],
+        },
+      },
     },
     "Go": {
-      "language_servers": ["gopls"]
+      "language_servers": ["gopls"],
     },
     "JavaScript": {
-      "language_servers": ["tsserver"]
+      "language_servers": ["tsserver"],
     },
     "Python": {
       "formatter": { "language_server": { "name": "ruff" } },
-      "language_servers": ["pyright", "ruff"]
+      "language_servers": ["pyright", "ruff"],
     },
     "TypeScript": {
       // Refer https://github.com/jellydn/ts-inlay-hints for how to setup for Neovim and VSCode
@@ -64,9 +71,9 @@
         "enabled": true,
         "show_parameter_hints": false,
         "show_other_hints": true,
-        "show_type_hints": true
-      }
-    }
+        "show_type_hints": true,
+      },
+    },
   }, // File scan exclusions, hide on the file explorer and search
   "file_scan_exclusions": [
     "**/.git",
@@ -89,6 +96,6 @@
     "**/.tap",
     "**/.nyc_output",
     "**/report",
-    "**/node_modules"
-  ]
+    "**/node_modules",
+  ],
 }
