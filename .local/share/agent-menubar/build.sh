@@ -8,7 +8,11 @@ out="${HOME}/.local/bin/agent-menubar"
 label="com.ersanisik.agent-menubar"
 
 mkdir -p "$(dirname "$out")"
-swiftc -O -framework AppKit -framework Carbon -o "$out" "${src_dir}/AgentMenubar.swift"
+# Built beside the target and renamed over it: rewriting the running binary in place
+# leaves the kernel's cached signature for that inode stale, and launchd then refuses
+# to spawn it (OS_REASON_CODESIGNING).
+swiftc -O -framework AppKit -framework Carbon -o "${out}.new" "${src_dir}/AgentMenubar.swift"
+mv -f "${out}.new" "$out"
 echo "built $out"
 
 if launchctl print "gui/$(id -u)/${label}" &>/dev/null; then
