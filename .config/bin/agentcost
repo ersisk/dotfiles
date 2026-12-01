@@ -142,6 +142,8 @@ def load_claude(since, until, sessions):
         except OSError:
             continue
         rel = f.relative_to(root).parts
+        if rel[0].startswith("-private-") or "claude-mem" in rel[0]:
+            continue
         sid = rel[1].removesuffix(".jsonl")
         s = sessions.get(("claude", sid)) or sessions.setdefault(("claude", sid), Session("claude"))
         main = len(rel) == 2
