@@ -13,19 +13,32 @@ import AppKit
 import Carbon.HIToolbox
 
 let appName = "Agent Menubar"
-let appVersion = "1.2.0"
+let appVersion = "1.3.0"
 
 // MARK: - Palette
 
+// Wave (dark) colours wash out on a light menu bar or menu, so each one resolves to
+// its Lotus (light) counterpart there.
 enum Kanagawa {
-    static let springGreen = rgb(0x98, 0xbb, 0x6c)
-    static let roninYellow = rgb(0xff, 0x9e, 0x3b)
-    static let carpYellow = rgb(0xe6, 0xc3, 0x84)
-    static let crystalBlue = rgb(0x7e, 0x9c, 0xd8)
-    static let samuraiRed = rgb(0xe8, 0x24, 0x24)
+    static let springGreen = pair(dark: 0x98bb6c, light: 0x6f894e)
+    static let roninYellow = pair(dark: 0xff9e3b, light: 0xcc6d00)
+    static let carpYellow = pair(dark: 0xe6c384, light: 0x77713f)
+    static let crystalBlue = pair(dark: 0x7e9cd8, light: 0x4d699b)
+    static let samuraiRed = pair(dark: 0xe82424, light: 0xc84053)
 
-    private static func rgb(_ r: Int, _ g: Int, _ b: Int) -> NSColor {
-        NSColor(srgbRed: CGFloat(r) / 255, green: CGFloat(g) / 255, blue: CGFloat(b) / 255, alpha: 1)
+    private static func pair(dark: Int, light: Int) -> NSColor {
+        NSColor(name: nil) { appearance in
+            rgb(appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light)
+        }
+    }
+
+    private static func rgb(_ hex: Int) -> NSColor {
+        NSColor(
+            srgbRed: CGFloat((hex >> 16) & 0xff) / 255,
+            green: CGFloat((hex >> 8) & 0xff) / 255,
+            blue: CGFloat(hex & 0xff) / 255,
+            alpha: 1
+        )
     }
 }
 
@@ -91,6 +104,55 @@ enum Phase: String, CaseIterable {
 
     // working and idle follow from something you just did; a toast for them is noise.
     var announces: Bool { self != .working && self != .idle }
+}
+
+// The menu bar icon once there is more than one session: a dot per session in a
+// fixed 18pt square, so the count and every state stay visible without the item
+// getting wider. nil is an idle session, drawn as a hollow ring. Two to four take a
+// 2×2 grid with bigger dots; past nine the last cell becomes a plus.
+func dotGrid(_ colors: [NSColor?]) -> NSImage {
+    let side: CGFloat = 18
+    let cols = colors.count <= 4 ? 2 : 3
+    let cell = side / CGFloat(cols)
+    let dot = cell * (cols == 2 ? 0.72 : 0.78)
+    let overflow = colors.count > cols * cols
+    let shown = overflow ? Array(colors.prefix(cols * cols - 1)) : colors
+    let slots = shown.count + (overflow ? 1 : 0)
+    let rows = (slots + cols - 1) / cols
+    let top = (side - CGFloat(rows) * cell) / 2
+
+    let image = NSImage(size: NSSize(width: side, height: side), flipped: true) { _ in
+        func rect(_ i: Int) -> NSRect {
+            let x = CGFloat(i % cols) * cell + (cell - dot) / 2
+            let y = top + CGFloat(i / cols) * cell + (cell - dot) / 2
+            return NSRect(x: x, y: y, width: dot, height: dot)
+        }
+        for (i, color) in shown.enumerated() {
+            if let color {
+                color.setFill()
+                NSBezierPath(ovalIn: rect(i)).fill()
+            } else {
+                NSColor.labelColor.withAlphaComponent(0.55).setStroke()
+                let ring = NSBezierPath(ovalIn: rect(i).insetBy(dx: 0.6, dy: 0.6))
+                ring.lineWidth = 1.2
+                ring.stroke()
+            }
+        }
+        if overflow {
+            let r = rect(shown.count)
+            let plus = NSBezierPath()
+            plus.move(to: NSPoint(x: r.minX, y: r.midY))
+            plus.line(to: NSPoint(x: r.maxX, y: r.midY))
+            plus.move(to: NSPoint(x: r.midX, y: r.minY))
+            plus.line(to: NSPoint(x: r.midX, y: r.maxY))
+            plus.lineWidth = 1.4
+            NSColor.labelColor.setStroke()
+            plus.stroke()
+        }
+        return true
+    }
+    image.isTemplate = false
+    return image
 }
 
 // Compact relative age: what turns "needs input" into "needs input, 20 minutes ago".
@@ -188,7 +250,7 @@ struct Session {
 
 // Takes the whole toast as one click target. acceptsFirstMouse because the panel is
 // never key: without it the first click would only be spent focusing the window.
-private final class ClickView: NSVisualEffectView {
+private final class ClickView: NSView {
     var onClick: (() -> Void)?
     var onHover: ((Bool) -> Void)?
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
@@ -211,6 +273,7 @@ private final class ClickView: NSVisualEffectView {
 // from whatever you are typing into; clicking it jumps to the session.
 final class Toast {
     private let panel: NSPanel
+    private let accent = NSView()
     private let icon = NSImageView()
     private let text = NSTextField(labelWithString: "")
     private var hide: DispatchWorkItem?
@@ -233,29 +296,38 @@ final class Toast {
         panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary]
 
         let background = ClickView()
-        background.material = .hudWindow
-        background.state = .active
-        background.wantsLayer = true
-        background.layer?.cornerRadius = 8
-        background.layer?.masksToBounds = true
+        let glass = NSGlassEffectView()
+        glass.cornerRadius = 14
+        glass.translatesAutoresizingMaskIntoConstraints = false
 
         // Each line truncates instead of wrapping; the cap is what stops a long
         // command from stretching the toast across the screen.
         text.widthAnchor.constraint(lessThanOrEqualToConstant: 300).isActive = true
 
-        let stack = NSStackView(views: [icon, text])
+        accent.wantsLayer = true
+        accent.layer?.cornerRadius = 1.5
+
+        let stack = NSStackView(views: [accent, icon, text])
         stack.orientation = .horizontal
         stack.alignment = .centerY
         stack.spacing = 8
-        stack.edgeInsets = NSEdgeInsets(top: 8, left: 10, bottom: 8, right: 12)
+        stack.setCustomSpacing(10, after: accent)
+        stack.edgeInsets = NSEdgeInsets(top: 10, left: 10, bottom: 10, right: 14)
         stack.translatesAutoresizingMaskIntoConstraints = false
 
-        background.addSubview(stack)
+        glass.contentView = stack
+        background.addSubview(glass)
         NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: background.leadingAnchor),
-            stack.trailingAnchor.constraint(equalTo: background.trailingAnchor),
-            stack.topAnchor.constraint(equalTo: background.topAnchor),
-            stack.bottomAnchor.constraint(equalTo: background.bottomAnchor),
+            accent.widthAnchor.constraint(equalToConstant: 3),
+            accent.heightAnchor.constraint(equalTo: text.heightAnchor),
+            stack.leadingAnchor.constraint(equalTo: glass.leadingAnchor),
+            stack.trailingAnchor.constraint(equalTo: glass.trailingAnchor),
+            stack.topAnchor.constraint(equalTo: glass.topAnchor),
+            stack.bottomAnchor.constraint(equalTo: glass.bottomAnchor),
+            glass.leadingAnchor.constraint(equalTo: background.leadingAnchor),
+            glass.trailingAnchor.constraint(equalTo: background.trailingAnchor),
+            glass.topAnchor.constraint(equalTo: background.topAnchor),
+            glass.bottomAnchor.constraint(equalTo: background.bottomAnchor),
         ])
         panel.contentView = background
         background.onClick = { [weak self] in
@@ -293,6 +365,10 @@ final class Toast {
             image = image?.withSymbolConfiguration(config)
         }
         icon.image = image
+        // A layer colour does not follow the appearance on its own.
+        panel.effectiveAppearance.performAsCurrentDrawingAppearance {
+            accent.layer?.backgroundColor = (tint ?? NSColor.secondaryLabelColor).cgColor
+        }
 
         let oneLine = NSMutableParagraphStyle()
         oneLine.lineBreakMode = .byTruncatingTail
@@ -392,6 +468,7 @@ final class Controller: NSObject, NSMenuDelegate {
         menu.autoenablesItems = false
         item.menu = menu
         item.button?.imagePosition = .imageLeading
+        item.button?.wantsLayer = true
 
         try? FileManager.default.createDirectory(at: stateDir, withIntermediateDirectories: true)
         reload()
@@ -798,37 +875,60 @@ final class Controller: NSObject, NSMenuDelegate {
     // A prompt that has gone unanswered for a while gets its own colour; everything
     // else keeps the colour of its phase.
     private func tint(_ session: Session) -> NSColor? {
-        if session.phase == .waiting, Date().timeIntervalSince(session.updatedAt) > urgentAfter {
-            return Kanagawa.samuraiRed
-        }
-        return session.phase.color
+        isUrgent(session) ? Kanagawa.samuraiRed : session.phase.color
+    }
+
+    private func isUrgent(_ session: Session) -> Bool {
+        session.phase == .waiting && Date().timeIntervalSince(session.updatedAt) > urgentAfter
     }
 
     private func updateIcon() {
+        let rows = displayed
         let top = active.first
-        let phase = top?.phase ?? .idle
-        let config = NSImage.SymbolConfiguration(pointSize: 14, weight: .medium)
-        var image = NSImage(systemSymbolName: phase.symbol, accessibilityDescription: phase.label)
-            ?? NSImage(systemSymbolName: "circle.fill", accessibilityDescription: phase.label)
 
-        if let color = top.flatMap(tint) ?? phase.color {
-            image = image?.withSymbolConfiguration(
-                config.applying(NSImage.SymbolConfiguration(paletteColors: [color]))
-            )
-            image?.isTemplate = false
+        if rows.count > 1 {
+            // Forgotten prompts first, so the top-left dot is always the one to answer.
+            let ordered = rows.filter(isUrgent) + rows.filter { !isUrgent($0) }
+            let image = dotGrid(ordered.map(tint))
+            image.accessibilityDescription = "\(rows.count) agent sessions"
+            item.button?.image = image
         } else {
-            image = image?.withSymbolConfiguration(config)
-            image?.isTemplate = true
-        }
+            let phase = top?.phase ?? .idle
+            let config = NSImage.SymbolConfiguration(pointSize: 14, weight: .medium)
+            var image = NSImage(systemSymbolName: phase.symbol, accessibilityDescription: phase.label)
+                ?? NSImage(systemSymbolName: "circle.fill", accessibilityDescription: phase.label)
 
-        item.button?.image = image
+            if let color = top.flatMap(tint) ?? phase.color {
+                image = image?.withSymbolConfiguration(
+                    config.applying(NSImage.SymbolConfiguration(paletteColors: [color]))
+                )
+                image?.isTemplate = false
+            } else {
+                image = image?.withSymbolConfiguration(config)
+                image?.isTemplate = true
+            }
+            item.button?.image = image
+        }
         // Dimmed rather than hidden: ⌃⇧A opens the menu by clicking this button.
         item.button?.appearsDisabled = top == nil
 
-        // Count only when it adds information: several sessions want attention.
-        let peers = active.filter { $0.phase == phase }.count
-        item.button?.title = peers > 1 ? " \(peers)" : ""
-        let rows = displayed
+        // Only a prompt forgotten past urgentAfter moves; anything fresher stays still.
+        let urgent = rows.contains(where: isUrgent)
+        if let layer = item.button?.layer {
+            if urgent, layer.animation(forKey: "pulse") == nil {
+                let pulse = CABasicAnimation(keyPath: "opacity")
+                pulse.fromValue = 1
+                pulse.toValue = 0.35
+                pulse.duration = 0.9
+                pulse.autoreverses = true
+                pulse.repeatCount = .infinity
+                pulse.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                layer.add(pulse, forKey: "pulse")
+            } else if !urgent {
+                layer.removeAnimation(forKey: "pulse")
+            }
+        }
+
         item.button?.toolTip = rows.isEmpty
             ? "Coding agents — no sessions"
             : rows
@@ -877,18 +977,23 @@ final class Controller: NSObject, NSMenuDelegate {
         reload()
         menu.removeAllItems()
 
-        let header = NSMenuItem(title: "\(appName) \(appVersion)", action: nil, keyEquivalent: "")
-        header.isEnabled = false
-        menu.addItem(header)
-        menu.addItem(.separator())
-
         let rows = displayed
+        let summary = Phase.allCases.compactMap { phase -> String? in
+            let n = rows.filter { $0.phase == phase }.count
+            return n == 0 ? nil : "\(n) \(phase.label)"
+        }
+        let header = NSMenuItem.sectionHeader(title: summary.isEmpty ? "Agents" : summary.joined(separator: " · "))
+        header.toolTip = "\(appName) \(appVersion)"
+        menu.addItem(header)
+
         if rows.isEmpty {
             let empty = NSMenuItem(title: "No agent sessions", action: nil, keyEquivalent: "")
             empty.isEnabled = false
             menu.addItem(empty)
         } else {
-            for (index, session) in rows.enumerated() { menu.addItem(row(for: session, index: index)) }
+            let items = rows.enumerated().map { row(for: $1, index: $0) }
+            alignAges(items)
+            items.forEach(menu.addItem)
         }
 
         menu.addItem(.separator())
@@ -940,7 +1045,6 @@ final class Controller: NSObject, NSMenuDelegate {
         if !session.context.isEmpty { context += "\(session.context) · " }
         if let name = host?.localizedName { context += "\(name) · " }
         context += session.phase.label + session.subagentLabel
-        if !session.isRecovered { context += " · \(shortAge(session.updatedAt))" }
         title.append(NSAttributedString(
             string: "  \(context)",
             attributes: [
@@ -948,6 +1052,15 @@ final class Controller: NSObject, NSMenuDelegate {
                 .foregroundColor: accent ?? NSColor.secondaryLabelColor,
             ]
         ))
+        if !session.isRecovered {
+            title.append(NSAttributedString(
+                string: "\t\(shortAge(session.updatedAt))",
+                attributes: [
+                    .font: NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular),
+                    .foregroundColor: NSColor.secondaryLabelColor,
+                ]
+            ))
+        }
         if !session.detail.isEmpty {
             title.append(NSAttributedString(
                 string: "\n\(session.detail)",
@@ -975,6 +1088,37 @@ final class Controller: NSObject, NSMenuDelegate {
             row.isEnabled = false
         }
         return row
+    }
+
+    // One right-aligned tab stop shared by every row, just past its widest line, puts
+    // each age in the same column at the menu's right edge.
+    private func alignAges(_ items: [NSMenuItem]) {
+        let gap: CGFloat = 24
+        var stop: CGFloat = 0
+        for item in items {
+            guard let title = item.attributedTitle else { continue }
+            let text = title.string as NSString
+            text.enumerateSubstrings(in: NSRange(location: 0, length: text.length), options: .byLines) { _, range, _, _ in
+                let tab = text.range(of: "\t", range: range)
+                let width: CGFloat
+                if tab.location == NSNotFound {
+                    width = title.attributedSubstring(from: range).size().width
+                } else {
+                    let head = NSRange(location: range.location, length: tab.location - range.location)
+                    let age = NSRange(location: tab.location + 1, length: NSMaxRange(range) - tab.location - 1)
+                    width = title.attributedSubstring(from: head).size().width + gap
+                        + title.attributedSubstring(from: age).size().width
+                }
+                stop = max(stop, width)
+            }
+        }
+        let style = NSMutableParagraphStyle()
+        style.tabStops = [NSTextTab(textAlignment: .right, location: stop)]
+        for item in items {
+            guard let title = item.attributedTitle?.mutableCopy() as? NSMutableAttributedString else { continue }
+            title.addAttribute(.paragraphStyle, value: style, range: NSRange(location: 0, length: title.length))
+            item.attributedTitle = title
+        }
     }
 
     // The toast's click: whatever the session's menu row would have done.
