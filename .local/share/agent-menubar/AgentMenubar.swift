@@ -617,7 +617,13 @@ final class Controller: NSObject, NSMenuDelegate {
             if !session.tmuxPane.isEmpty, !session.tmuxSocket.isEmpty {
                 if let found = probe(session.tmuxSocket) {
                     if let pane = found.panes.first(where: { $0.id == session.tmuxPane }) {
-                        if session.phase.clearsWhenSeen, pane.visible,
+                        // Headless runs (`claude -p`, `kilo debug`) inherit the launching pane,
+                        // which outlives them; only the pid says they are gone.
+                        if session.agentPid > 0,
+                           now.timeIntervalSince(session.updatedAt) > agentGrace,
+                           kill(session.agentPid, 0) != 0, errno == ESRCH {
+                            reason = "agent pid \(session.agentPid) gone"
+                        } else if session.phase.clearsWhenSeen, pane.visible,
                            shownInFront(session.tmuxSocket).contains(pane.session) {
                             reason = "seen in \(pane.id)"
                             acknowledge(session)
