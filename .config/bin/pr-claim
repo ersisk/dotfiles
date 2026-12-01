@@ -1,0 +1,116 @@
+#!/usr/bin/env bash
+#
+# pr-claim — one agent per PR and kind. Every launcher (pr-dash, rex-reviews,
+# gtc-revize) checks it, and the agent itself acquires it as its first step, so
+# a second launch of the same PR stops instead of reviewing or pushing twice.
+#
+#   pr-claim acquire <owner/repo> <pr> <review|fix> [--sha SHA] [--tool NAME] [--pid PID]
+#   pr-claim release <owner/repo> <pr> <review|fix> [--pid PID] [--force]
+#   pr-claim check   <owner/repo> <pr> <review|fix>     # exit 1 and print the owner when held
+#   pr-claim list
+#
+# A claim is stale when its pid is gone or it is older than PR_CLAIM_TTL seconds
+# (default 4h); acquire then takes it over. Without --pid the owner is the nearest
+# claude/kilo/opencode ancestor: the agent's Bash tool shell exits after every call,
+# so $PPID alone would make the claim stale at once.
+
+set -uo pipefail
+
+dir="${PR_CLAIM_DIR:-$HOME/.local/state/pr-claims}"
+ttl="${PR_CLAIM_TTL:-14400}"
+
+usage() { sed -n '7,10p' "$0" | sed 's/^# //' >&2; exit 2; }
+
+agent_pid() {
+  local pid=$PPID comm
+  while [ "${pid:-1}" -gt 1 ]; do
+    comm=$(ps -o comm= -p "$pid" 2>/dev/null) || break
+    case "${comm##*/}" in
+      claude*|kilo*|opencode*) echo "$pid"; return ;;
+    esac
+    pid=$(ps -o ppid= -p "$pid" 2>/dev/null | tr -d ' ')
+  done
+  echo "$PPID"
+}
+
+# owner file: pid epoch tool sha
+is_live() {
+  local f="$1/owner" pid epoch
+  [ -f "$f" ] || return 1
+  read -r pid epoch _ <"$f" || return 1
+  kill -0 "$pid" 2>/dev/null || return 1
+  [ $(( $(date +%s) - epoch )) -lt "$ttl" ]
+}
+
+describe() {
+  local pid epoch tool sha
+  read -r pid epoch tool sha <"$1/owner" 2>/dev/null || { echo "unknown owner"; return; }
+  echo "held by $tool pid $pid since $(date -r "$epoch" '+%H:%M') sha ${sha:0:8}"
+}
+
+cmd="${1:-}"; shift || true
+if [ "$cmd" = list ]; then
+  for c in "$dir"/*/; do
+    [ -d "$c" ] || continue
+    c=${c%/}
+    if is_live "$c"; then s=live; else s=stale; fi
+    printf '%-40s %-5s %s\n' "${c##*/}" "$s" "$(describe "$c")"
+  done
+  exit 0
+fi
+
+[ $# -ge 3 ] || usage
+repo="$1" pr="${2#\#}" kind="$3"; shift 3
+case "$kind" in review|fix) ;; *) usage ;; esac
+[[ "$pr" =~ ^[0-9]+$ ]] || usage
+
+sha="-" tool="-" pid="" force=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --sha) sha="$2"; shift 2 ;;
+    --tool) tool="$2"; shift 2 ;;
+    --pid) pid="$2"; shift 2 ;;
+    --force) force=1; shift ;;
+    *) usage ;;
+  esac
+done
+
+claim="$dir/${repo//\//_}_${pr}_${kind}"
+mkdir -p "$dir"
+
+case "$cmd" in
+  acquire)
+    [ -n "$pid" ] || pid=$(agent_pid)
+    if ! mkdir "$claim" 2>/dev/null; then
+      if is_live "$claim"; then
+        read -r owner _ <"$claim/owner"
+        [ "$owner" = "$pid" ] && exit 0
+        echo "pr-claim: $repo#$pr $kind $(describe "$claim")" >&2
+        exit 1
+      fi
+      # Stale: remove and race for it again; mkdir decides the winner.
+      rm -rf "$claim"
+      mkdir "$claim" 2>/dev/null || { echo "pr-claim: lost the race for $repo#$pr $kind" >&2; exit 1; }
+    fi
+    echo "$pid $(date +%s) $tool $sha" >"$claim/owner"
+    ;;
+  release)
+    [ -d "$claim" ] || exit 0
+    if [ "$force" -eq 0 ]; then
+      [ -n "$pid" ] || pid=$(agent_pid)
+      read -r owner _ <"$claim/owner" 2>/dev/null
+      if [ "${owner:-}" != "$pid" ] && is_live "$claim"; then
+        echo "pr-claim: not the owner ($(describe "$claim"))" >&2
+        exit 1
+      fi
+    fi
+    rm -rf "$claim"
+    ;;
+  check)
+    if [ -d "$claim" ] && is_live "$claim"; then
+      echo "$(describe "$claim")"
+      exit 1
+    fi
+    ;;
+  *) usage ;;
+esac
