@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+#
+# review-launch — the one place a PR review or fix agent is started from. pr-dash,
+# rex-reviews and gh-dash put `review-launch <kind> <owner/repo> <N>` in the tab
+# they open; agent, model, permission mode and prompt live only here.
+#
+#   t2           claude  /gtc-t2-review            (full T2 fan-out)
+#   t2-kilo      kilo    t2-lead + t2-review.md
+#   detailed     claude  gtc-pr-review
+#   detailed-kilo kilo   code + gtc-pr-review      (needs the GitHub MCP, so not t2-lead)
+#   summary      claude  /pr-summary
+#   fix          claude  /pr-review-loop
+#
+# Claude runs in the settings' default permission mode; REVIEW_LAUNCH_CLAUDE_ARGS adds
+# flags (e.g. --dangerously-skip-permissions). KILO_MODEL / KILO_VARIANT pick kilo's model.
+
+set -uo pipefail
+
+kind="${1:-}" repo="${2:-}" n="${3#\#}"
+[[ -n "$kind" && "$repo" == */* && "$n" =~ ^[0-9]+$ ]] || {
+  sed -n '7,12p' "$0" | sed 's/^# *//' >&2
+  echo "usage: review-launch <kind> <owner/repo> <N>" >&2
+  exit 2
+}
+
+case "$kind" in
+  fix) claim=fix ;;
+  summary) claim="" ;;
+  *) claim=review ;;
+esac
+# The agent acquires the claim itself; this only stops an obvious double launch early.
+if [[ -n "$claim" ]] && command -v pr-claim >/dev/null; then
+  if owner=$(pr-claim check "$repo" "$n" "$claim"); then :; else
+    echo "review-launch: $repo#$n $claim $owner" >&2
+    sleep 8
+    exit 1
+  fi
+fi
+
+model="${KILO_MODEL:-example-llmgateway/claude-opus-5-5}"
+kilo() {
+  # The kilo TUI reads effort only from its own model.json, so review tabs get a
+  # private state dir; kv.json carries the user's theme over.
+  local xdg="${XDG_STATE_HOME:-$HOME/.local/state}/review-launch/kilo-xdg"
+  mkdir -p "$xdg/kilo"
+  printf '{"variant":{"%s":"%s"}}' "$model" "${KILO_VARIANT:-high}" > "$xdg/kilo/model.json"
+  cp "$HOME/.local/state/kilo/kv.json" "$xdg/kilo/" 2>/dev/null
+  XDG_STATE_HOME="$xdg" exec command kilo --auto --agent "$1" -m "$model" --prompt "$2"
+}
+# shellcheck disable=SC2086
+claude() { exec command claude ${REVIEW_LAUNCH_CLAUDE_ARGS:-} "$1"; }
+
+case "$kind" in
+  t2)            claude "/gtc-t2-review #$n" ;;
+  # The TUI sends --prompt as plain text, so a /t2-review command would not expand.
+  t2-kilo)       kilo t2-lead "Follow ~/.config/kilo/command/t2-review.md exactly for PR #$n" ;;
+  detailed)      claude "Detaylı Review #$n" ;;
+  detailed-kilo) kilo code "Use the gtc-pr-review skill to review PR #$n" ;;
+  summary)       claude "/pr-summary #$n" ;;
+  fix)           claude "/pr-review-loop $repo#$n" ;;
+  *) echo "review-launch: unknown kind $kind" >&2; exit 2 ;;
+esac
