@@ -85,12 +85,9 @@ name = "💼 Main"
 alias = "gc"
 alias_auto_connect = true
 path = "$WORK_MAIN"
-# Keep gh dash in window 1: the `windows` list always opens after 1, while
-# startup_command lands in window 1. Creating a named window turns
-# automatic-rename off, so it is turned back on in the pr-dash window -
-# the nerd-font/claude-state glyphs come from there.
-startup_command = "tmux rename-window -t $TMUX_PANE '󰊤 GHDash'; tmux set -w -t 2 automatic-rename on; clear; gh dash"
-windows = ["pr-dash"]
+# One window: gh dash on top, pr-dash in a pane below. -d keeps focus on gh dash;
+# pr-dash is typed into the new pane's shell so the pane survives quitting it.
+startup_command = "tmux rename-window -t $TMUX_PANE '󰊤 GHDash'; tmux send-keys -t $(tmux split-window -v -d -P -F '#{pane_id}' -t $TMUX_PANE) 'pr-dash --tab replies' Enter; clear; gh dash"
 
 [[session]]
 name = "💼 Notif"
@@ -115,10 +112,6 @@ name= "🔑 Reset Admin Pass"
 alias = "rstpw"
 path = "$WORK_BIN"
 startup_command="./reset-admin-password.sh; read -P 'enter to continue...'; exit"
-
-[[window]]
-name = "pr-dash"
-startup_script = "pr-dash --tab replies"
 
 # Entering a worktree should land straight in the file picker.
 # Note: only startup_command works inside [[wildcard]] - preview_command is never
