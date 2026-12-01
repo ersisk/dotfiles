@@ -230,7 +230,7 @@ write_state() {
       --arg tmux_pane "${TMUX_PANE:-}" \
       --arg tmux_tty "$TMUX_TTY" \
       --argjson agent_pid "$PPID" \
-      --argjson subagents "${#SUBAGENTS[@]}" \
+      --argjson subagents "$(subagent_count)" \
       --argjson updated_at "$(date +%s)" \
       '$ARGS.named' > "$tmp" 2>/dev/null || { rm -f "$tmp"; return 0; }
   else
@@ -238,7 +238,7 @@ write_state() {
       "$(json_escape "$SESSION_ID")" "$state" "$(json_escape "$PROJECT")" \
       "$(json_escape "$CWD")" "$(json_escape "$detail")" "$(json_escape "$AGENT")" "$(json_escape "$socket")" \
       "$(json_escape "$TMUX_SESS")" "$(json_escape "$TMUX_WIN")" \
-      "$(json_escape "${TMUX_PANE:-}")" "$(json_escape "$TMUX_TTY")" "$PPID" "${#SUBAGENTS[@]}" "$(date +%s)" > "$tmp" 2>/dev/null \
+      "$(json_escape "${TMUX_PANE:-}")" "$(json_escape "$TMUX_TTY")" "$PPID" "$(subagent_count)" "$(date +%s)" > "$tmp" 2>/dev/null \
       || { rm -f "$tmp"; return 0; }
   fi
 
@@ -249,26 +249,31 @@ remove_state() {
   rm -f "$(state_file)" 2>/dev/null || true
 }
 
-# Ids of the session's running subagents, one per line; the row shows how many.
-SUBAGENTS_FILE="${STATE_DIR}/subagents_${SESSION_ID:-$KEY}"
-SUBAGENTS=()
-[[ -f "$SUBAGENTS_FILE" ]] && mapfile -t SUBAGENTS < "$SUBAGENTS_FILE"
+# One empty file per running subagent: a fan-out starts and stops a dozen at once,
+# and a shared id list rewritten by each hook lost updates (phantom or missing counts).
+SUBAGENTS_DIR="${STATE_DIR}/subagents_${SESSION_ID:-$KEY}.d"
+rm -f "${STATE_DIR}/subagents_${SESSION_ID:-$KEY}"
 
-# Rewrites the subagent list, then only the count in the state file: a subagent
-# starting or stopping says nothing about what the main agent is doing.
-set_subagents() {
-  SUBAGENTS=("$@")
-  if (( ${#SUBAGENTS[@]} )); then
-    printf '%s\n' "${SUBAGENTS[@]}" > "$SUBAGENTS_FILE"
-  else
-    rm -f "$SUBAGENTS_FILE"
-  fi
-  local file tmp
+subagent_count() {
+  local f n=0
+  for f in "$SUBAGENTS_DIR"/*; do [[ -e "$f" ]] && n=$((n + 1)); done
+  echo "$n"
+}
+
+# Count and write under a lock, or two hooks finishing out of order leave the
+# older count in the state file. A holder killed mid-write costs at most 1s.
+sync_subagent_count() {
+  local file tmp lock="${SUBAGENTS_DIR}.lock" i=0
   file=$(state_file)
-  tmp="${file}.$$"
   [[ -f "$file" ]] && command -v jq &>/dev/null || return 0
-  jq -c --argjson n "${#SUBAGENTS[@]}" '.subagents = $n' "$file" > "$tmp" 2>/dev/null \
+  until mkdir "$lock" 2>/dev/null; do
+    (( ++i > 100 )) && { rm -rf "$lock"; continue; }
+    sleep 0.01
+  done
+  tmp="${file}.$$"
+  jq -c --argjson n "$(subagent_count)" '.subagents = $n' "$file" > "$tmp" 2>/dev/null \
     && mv -f "$tmp" "$file" 2>/dev/null || rm -f "$tmp"
+  rmdir "$lock" 2>/dev/null
 }
 
 # Kanagawa Wave palette — inline styling for tmux display-message.
@@ -409,8 +414,7 @@ if [[ "$EVENT" == "SessionStart" ]]; then
   # Only this event is skipped: a claimed spare keeps the same argv, and its first
   # UserPromptSubmit registers it.
   [[ "$(ps -o command= -p "$PPID" 2>/dev/null)" == *--bg-spare* ]] && exit 0
-  rm -f "$SUBAGENTS_FILE"
-  SUBAGENTS=()
+  rm -rf "$SUBAGENTS_DIR"
   write_state idle ""
   exit 0
 fi
@@ -418,14 +422,15 @@ fi
 if [[ "$EVENT" == "SessionEnd" ]]; then
   set_window_state idle
   remove_state
-  rm -f "$SUBAGENTS_FILE"
+  rm -rf "$SUBAGENTS_DIR"
   exit 0
 fi
 
 if [[ "$EVENT" == "SubagentStart" ]]; then
   [[ -n "$AGENT_ID" ]] || exit 0
-  for id in "${SUBAGENTS[@]}"; do [[ "$id" == "$AGENT_ID" ]] && exit 0; done
-  set_subagents "${SUBAGENTS[@]}" "$AGENT_ID"
+  mkdir -p "$SUBAGENTS_DIR"
+  : > "$SUBAGENTS_DIR/${AGENT_ID//\//_}"
+  sync_subagent_count
   exit 0
 fi
 
@@ -477,9 +482,7 @@ fi
 # --- SubagentStop: notify only if subagent was background --------------------
 if [[ "$EVENT" == "SubagentStop" ]]; then
   if [[ -n "$AGENT_ID" ]]; then
-    rest=()
-    for id in "${SUBAGENTS[@]}"; do [[ "$id" == "$AGENT_ID" ]] || rest+=("$id"); done
-    (( ${#rest[@]} == ${#SUBAGENTS[@]} )) || set_subagents "${rest[@]}"
+    rm -f "$SUBAGENTS_DIR/${AGENT_ID//\//_}" 2>/dev/null && sync_subagent_count
   fi
   BG_FILE="${STATE_DIR}/bg_task_${KEY}"
 
