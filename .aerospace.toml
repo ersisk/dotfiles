@@ -290,6 +290,13 @@ run = 'layout floating'
 # --- WEB BROWSERS (WORKSPACES: A, B) ---
 # Zen Browser is assigned to workspace B, while others are assigned to A.
 
+# Little Zen (external links) shares the bundle id; only the title suffix tells it
+# apart. Must stay above the rule below: the first match wins.
+[[on-window-detected]]
+if.app-id = 'app.zen-browser.zen'
+if.window-title-regex-substring = 'Little Zen$'
+run = "layout floating"
+
 [[on-window-detected]]
 if.app-id = 'app.zen-browser.zen'
 run = "move-node-to-workspace B"
