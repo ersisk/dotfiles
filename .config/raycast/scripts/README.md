@@ -8,6 +8,7 @@ the files where they are; unlike the AI Commands, these really are versioned.
 | --- | --- | --- |
 | Branch PR | `⌃⌥P` | Opens the GitHub PR of the branch in the active tmux pane |
 | Jump to Claude | `⌃⌥J` | Raises kitty on the Claude session that wants attention |
+| Obsidian Note | `⌃⌥N` | Fuzzy-pick a note from `~/obsidian-vault` in a tmux popup (a kitty window without tmux), open it in Neovide |
 | Screen OCR | `⌃⌥O` | Select a screen region, copy the text to the clipboard (macOS Vision) |
 | Sesh Session | `⌃⌥S` | Raise kitty and switch to the matching sesh session |
 | Shortcut Panel | `⌃⌥/` | Raise kitty, open the shortcut panel in a tmux popup |
