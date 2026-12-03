@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # agent-next — jump to the next Claude pane that wants attention.
 #
-# Bound to prefix + j. Cycles through the sessions agent-tmux-notify flagged as
+# Bound to prefix + j in tmux and cmd+shift+j in Rex. Cycles through the sessions agent-tmux-notify flagged as
 # needing attention, in a stable global order, always landing on the one after the
 # current window so repeated presses advance.
 #
@@ -28,17 +28,27 @@ set -uo pipefail
 mapfile -t rows < <(emit_rows | awk -F"$AGENT_ROW_SEP" '$1 < 3')
 
 if (( ${#rows[@]} == 0 )); then
-  tmux display-message -d 1500 "#[fg=#16161d,bg=#7e9cd8,bold] 󰘦  CLAUDE #[fg=#7e9cd8,bg=#1f1f28,nobold]#[fg=#dcd7ba,bg=#1f1f28] no pane waiting "
-  exit 0
+  if [[ -n "${TMUX:-}" ]]; then
+    tmux display-message -d 1500 "#[fg=#16161d,bg=#7e9cd8,bold] 󰘦  CLAUDE #[fg=#7e9cd8,bg=#1f1f28,nobold]#[fg=#dcd7ba,bg=#1f1f28] no pane waiting "
+    exit 0
+  fi
+  # Run from a Rex action, which turns a failure's stderr into a toast.
+  echo "no pane waiting" >&2
+  exit 1
 fi
 
+# A tmux row is keyed by session:window, a Rex row by its block.
 targets=()
 for row in "${rows[@]}"; do
-  IFS="$AGENT_ROW_SEP" read -r _ _ _ _ _ sess widx _ <<< "$row"
-  targets+=("${sess}:${widx}")
+  IFS="$AGENT_ROW_SEP" read -r _ _ _ _ _ sess widx _ _ rex _ <<< "$row"
+  if [[ -n "$rex" ]]; then targets+=("$rex"); else targets+=("${sess}:${widx}"); fi
 done
 
-current=$(tmux display-message -p '#{session_name}:#{window_index}' 2>/dev/null)
+if [[ -n "${TMUX:-}" ]]; then
+  current=$(tmux display-message -p '#{session_name}:#{window_index}' 2>/dev/null)
+else
+  current="${REX_BLOCK:-}"
+fi
 
 # Pick the first target after the current window; wrap to the first otherwise.
 idx=0
@@ -49,8 +59,15 @@ for i in "${!targets[@]}"; do
   fi
 done
 
-IFS="$AGENT_ROW_SEP" read -r _ _ _ _ _ _ _ pane _ <<< "${rows[idx]}"
+IFS="$AGENT_ROW_SEP" read -r _ _ _ _ _ sess widx pane socket rex _ <<< "${rows[idx]}"
 target="${targets[idx]}"
+
+# From outside tmux, or to a Rex row, agent-jump raises the right app first.
+if [[ -n "$rex" || -z "${TMUX:-}" ]]; then
+  jump="${AGENT_JUMP:-$HOME/.local/bin/agent-jump}"
+  if [[ -n "$rex" ]]; then "$jump" --rex "$rex"; else "$jump" "$socket" "$sess" "$widx" "$pane"; fi
+  exit 0
+fi
 
 tmux switch-client -t "${target%%:*}" 2>/dev/null
 tmux select-window -t "$target" 2>/dev/null

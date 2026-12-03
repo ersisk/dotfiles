@@ -5,10 +5,10 @@
 # @raycast.mode compact
 # @raycast.packageName Tools
 # @raycast.icon 🗂
-# @raycast.description Raise kitty and switch to the matching sesh session.
+# @raycast.description Raise the terminal (tmux or Rex) and switch to the matching sesh session.
 # @raycast.argument1 { "type": "text", "placeholder": "session", "optional": true }
 
-export PATH="/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+export PATH="$HOME/.config/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 # Raycast hands scripts a BCP-47 LC_ALL that setlocale rejects; tmux then runs in C
 # and mangles the emoji in session names, so client_last_session comes back unusable.
 export LC_ALL=en_US.UTF-8
@@ -17,6 +17,24 @@ set -uo pipefail
 SOCKET="${TMUX_SOCKET:-/tmp/tmux-$(id -u)/default}"
 JUMP="${AGENT_JUMP:-$HOME/.local/bin/agent-jump}"
 query="${1:-}"
+
+# sesh drives Rex when REX_BLOCK is set; any value works from outside a pane. It
+# needs the rex CLI on PATH, and Remote Control on in Rex to switch sessions.
+if [[ "$(front-mux)" == rex ]]; then
+  export REX_BLOCK=rex PATH="$PATH:/Applications/Rex.app/Contents/Helpers/Rex Server.rex/Contents/MacOS"
+  "$JUMP" --rex ""
+  if [[ -z "$query" ]]; then
+    out=$(sesh last 2>&1) || { echo "${out:-no last session}"; exit 0; }
+    echo "→ last session"
+    exit 0
+  fi
+  target=$(sesh list 2>/dev/null | rg -Fx "$query" | head -1)
+  [[ -n "$target" ]] || target=$(sesh list 2>/dev/null | fzf --filter="$query" 2>/dev/null | head -1)
+  [[ -n "$target" ]] || { echo "no matching session: $query"; exit 0; }
+  out=$(sesh connect --switch "$target" 2>&1) || { echo "$out"; exit 0; }
+  echo "→ $target"
+  exit 0
+fi
 
 # A call with no argument goes to the last used session: the sesh list is already
 # ordered by last use, but the first entry may be the one currently attached, so

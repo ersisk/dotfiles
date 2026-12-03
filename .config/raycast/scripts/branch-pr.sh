@@ -5,15 +5,19 @@
 # @raycast.mode compact
 # @raycast.packageName Tools
 # @raycast.icon 🔀
-# @raycast.description Open the GitHub PR of the branch in the active tmux pane.
+# @raycast.description Open the GitHub PR of the branch in the active tmux or Rex pane.
 
-export PATH="/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+export PATH="$HOME/.config/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 set -uo pipefail
 
 SOCKET="${TMUX_SOCKET:-/tmp/tmux-$(id -u)/default}"
 
-dir=$(tmux -S "$SOCKET" display-message -p '#{pane_current_path}' 2>/dev/null)
-[[ -d "$dir" ]] || { echo "no active tmux pane"; exit 0; }
+if [[ "$(front-mux)" == rex ]]; then
+  dir=$(rex-front | jq -r '.cwd // empty')
+else
+  dir=$(tmux -S "$SOCKET" display-message -p '#{pane_current_path}' 2>/dev/null)
+fi
+[[ -d "$dir" ]] || { echo "no active pane"; exit 0; }
 branch=$(git -C "$dir" rev-parse --abbrev-ref HEAD 2>/dev/null) \
   || { echo "not a git repo: ${dir/#$HOME/~}"; exit 0; }
 

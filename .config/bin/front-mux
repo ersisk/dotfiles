@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+#
+# front-mux — prints "tmux" or "rex": the multiplexer a script started from outside
+# both (Raycast) should act on. The frontmost terminal decides; from any other app,
+# a tmux with an attached client wins, then a running Rex.
+
+set -uo pipefail
+
+SOCKET="${TMUX_SOCKET:-/tmp/tmux-$(id -u)/default}"
+
+front=$(lsappinfo info -only bundleid "$(lsappinfo front)" 2>/dev/null)
+case "$front" in
+  *com.superlogical.rex*) echo rex; exit 0 ;;
+  *net.kovidgoyal.kitty*) echo tmux; exit 0 ;;
+esac
+
+if [[ -n "$(tmux -S "$SOCKET" list-clients -F x 2>/dev/null)" ]]; then
+  echo tmux
+elif lsappinfo info -only pid -app com.superlogical.rex 2>/dev/null | rg -q pid; then
+  echo rex
+else
+  echo tmux
+fi

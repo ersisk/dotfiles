@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # agent-panel — left sidebar listing the agent sessions agent-menubar knows about.
 #
-# No argument (prefix+C, ⌘+⇧+A): opens the panel in the current window, focuses it
-# if it is open elsewhere in the window, closes it if it already has focus. Panes
+# No argument (prefix+C, ⌘+⇧+A; the same key in Rex): opens the panel in the current
+# window, focuses it if it is open elsewhere in the window, closes it if it already
+# has focus. Panes
 # belong to a window, so the panel is closed when you switch away (prune, hooked in
 # utility.conf) instead of being left behind.
 # The list is re-read every 2s through fzf's --listen socket; --id-nth keeps the
@@ -15,8 +16,8 @@ WIDTH=52
 
 . "${AGENT_STATE_LIB:-$HOME/.local/share/agent-menubar/agent-state.sh}"
 
-# The menu bar's rows minus sessions outside tmux, which this panel cannot jump to.
-# Recovered placeholders are hidden once the session's own state file exists.
+# The menu bar's rows minus sessions outside tmux and Rex, which this panel cannot
+# jump to. Recovered placeholders are hidden once the session's own state file exists.
 # Each item is two lines, NUL-terminated (fzf --read0). The location comes from tmux,
 # not the state file: the recorded window index goes stale when windows renumber.
 list() {
@@ -40,7 +41,10 @@ list() {
 
   for line in "${lines[@]}"; do
     pane=$(json_field "$line" tmux_pane)
+    # A Rex row's id is its block, which jump tells apart by the prefix.
+    [[ -n "$pane" ]] || pane=$(json_field "$line" rex_block)
     [[ -n "$pane" ]] || continue
+    [[ "$pane" == block:* ]] && loc[$pane]="Rex"
     [[ "$line" == *'"recovered":true'* && -n "${real[$pane]:-}" ]] && continue
     local state agent updated
     state=$(json_field "$line" state)
@@ -57,8 +61,17 @@ list() {
 }
 
 jump() {
-  local pane="$1" session
+  local pane="$1" session jump="${AGENT_JUMP:-$HOME/.local/bin/agent-jump}"
+  if [[ "$pane" == block:* ]]; then
+    "$jump" --rex "$pane"
+    return 0
+  fi
   session=$(tmux display-message -p -t "$pane" '#{session_name}' 2>/dev/null) || return 0
+  # From a Rex panel there is no current client; agent-jump picks one and raises its app.
+  if [[ -z "${TMUX:-}" ]]; then
+    "$jump" "$(tmux display-message -p '#{socket_path}')" "$session" "" "$pane"
+    return 0
+  fi
   tmux switch-client -t "$session"
   tmux select-window -t "$pane"
   tmux select-pane -t "$pane"
@@ -85,8 +98,29 @@ run() {
     --no-preview
 }
 
+# Rex keeps no per-block options, so the panel is found by its label.
+toggle_rex() {
+  local rex win panel
+  rex=$(command -v rex || echo "/Applications/Rex.app/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex")
+  win=$("$rex" block inspect -s "$REX_BLOCK" "$REX_BLOCK" --json | jq -r '.block.window_id')
+  panel=$("$rex" block ls -s "$REX_BLOCK" -w "$win" --json |
+    jq -r '.blocks[] | select(.label == "agent-panel") | .block_id' | head -1)
+  if [[ -z "$panel" ]]; then
+    "$rex" split -s "$REX_BLOCK" -b "$REX_BLOCK" --split=left --ratio 30 \
+      --label agent-panel -- "$self" run >/dev/null
+  elif [[ "$panel" == "$REX_BLOCK" ]]; then
+    "$rex" block close -s "$REX_BLOCK" "$panel" >/dev/null
+  else
+    "$rex" focus -s "$REX_BLOCK" "$panel" >/dev/null
+  fi
+}
+
 toggle() {
   local panel active
+  if [[ -z "${TMUX:-}" && -n "${REX_BLOCK:-}" ]]; then
+    toggle_rex
+    return 0
+  fi
   # @agent_panel last: it is empty on every other pane and awk collapses the gap.
   read -r panel active < <(tmux list-panes -F '#{pane_id} #{pane_active} #{@agent_panel}' |
     awk '$3 == 1 { print $1, $2; exit }')

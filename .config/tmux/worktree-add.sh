@@ -1,19 +1,30 @@
 #!/usr/bin/env bash
 # worktree-add — creates a new worktree and attaches to it with sesh.
 #
-# Called with prefix+N. The branch name is typed at the fzf prompt; a name in the
+# Called with prefix+N in tmux, cmd+shift+o in Rex (fzf-tmux falls back to fzf there). The branch name is typed at the fzf prompt; a name in the
 # clipboard in jira-to-branch output format arrives pre-filled.
 # Picking an existing branch attaches to it, typing a new name creates the branch.
 # The directory is created as a sibling of the main worktree: <parent>/<slug>
 
 set -uo pipefail
 
+# Outside tmux this runs in a Rex popup opened in the pane's directory, and a
+# message has to stay up until the popup closes.
 msg() {
+  if [[ -z "${TMUX:-}" ]]; then
+    printf '%s\n' "$1"
+    read -rsn1 -t 1.5 || true
+    return
+  fi
   tmux display-message -d 2000 \
     "#[fg=#16161d,bg=#7e9cd8,bold]  WT #[fg=#7e9cd8,bg=#1f1f28,nobold]#[fg=#dcd7ba,bg=#1f1f28] $1 "
 }
 
-dir=$(tmux display-message -p '#{pane_current_path}' 2>/dev/null)
+if [[ -n "${TMUX:-}" ]]; then
+  dir=$(tmux display-message -p '#{pane_current_path}' 2>/dev/null)
+else
+  dir=$PWD
+fi
 [[ -d "$dir" ]] || exit 0
 git -C "$dir" rev-parse --git-dir >/dev/null 2>&1 || { msg "not a git repo"; exit 0; }
 
@@ -51,7 +62,7 @@ existing=$(git -C "$dir" worktree list --porcelain 2>/dev/null \
 if [[ -n "$existing" && -d "$existing" ]]; then
   msg "already exists, attaching: $branch"
   command -v sesh >/dev/null && sesh connect --switch "$existing" 2>/dev/null \
-    || tmux new-window -c "$existing"
+    || mux-tab -f "$(basename "$existing")" "$existing" "$SHELL"
   exit 0
 fi
 
@@ -83,4 +94,4 @@ rm -f "${TMPDIR:-/tmp}/worktree-panel-pr.json" 2>/dev/null
 
 msg "created: $slug"
 command -v sesh >/dev/null && sesh connect --switch "$target" 2>/dev/null \
-  || tmux new-window -c "$target"
+  || mux-tab -f "$slug" "$target" "$SHELL"
