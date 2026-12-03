@@ -27,9 +27,9 @@
 #
 # Every event writes the session's state to $MENUBAR_DIR, which the menu bar app
 # watches. The tmux status line is used only where it can actually be seen:
-#   visible (kitty focused, active pane of active window) → nothing, you're watching
-#   kitty focused, pane in another session/window/pane    → tmux status line
-#   kitty backgrounded, or the pane's session detached    → menu bar only
+#   visible (terminal focused, active pane of active window) → nothing, you're watching
+#   terminal focused, pane in another session/window/pane    → tmux status line
+#   terminal backgrounded, or the pane's session detached    → menu bar only
 
 set -euo pipefail
 
@@ -132,15 +132,15 @@ json_escape() {
   printf '%s' "$s"
 }
 
-# Returns 0 if the kitty app is currently frontmost on macOS, 1 otherwise.
-# Uses lsappinfo (fast, no TCC prompt) — falls back to "not focused" on error.
-is_kitty_focused() {
+# Returns 0 if a terminal that hosts tmux (kitty or Rex) is frontmost on macOS, 1
+# otherwise. Uses lsappinfo (fast, no TCC prompt) — falls back to "not focused" on error.
+is_terminal_focused() {
   command -v lsappinfo &>/dev/null || return 1
   local front_info front_name
   front_info=$(lsappinfo info -only name "$(lsappinfo front)" 2>/dev/null) || return 1
   # Output looks like: "LSDisplayName"="kitty"
   front_name=$(printf '%s' "$front_info" | sed -n 's/.*"LSDisplayName"="\([^"]*\)".*/\1/p')
-  [[ "$front_name" == "kitty" ]]
+  [[ "$front_name" == "kitty" || "$front_name" == "Rex" ]]
 }
 
 # Is the target pane on screen right now? True only when it is the active pane of
@@ -206,13 +206,14 @@ state_file() {
 # The recorded tmux coordinates are what agent-jump uses to focus this pane; the
 # tty is how the app notices Claude died without a SessionEnd. Outside tmux (Zed, an
 # IDE terminal) there is no tty to go by, so the agent's pid does that job: both
-# Claude Code and the opencode bridge spawn this script directly, so $PPID is it. One line per file,
+# Claude Code and the opencode bridge spawn this script directly, so $PPID is it. A Rex
+# terminal without tmux records its block instead, which agent-jump focuses. One line per file,
 # so agent-next.sh can parse it with bash alone, without spawning jq.
 write_state() {
-  local state="$1" detail="${2:-}" file tmp socket=""
+  local state="$1" detail="${2:-}" file tmp socket="" rex_block=""
   file=$(state_file)
   tmp="${file}.$$"
-  [[ -n "${TMUX:-}" ]] && socket="${TMUX%%,*}"
+  if [[ -n "${TMUX:-}" ]]; then socket="${TMUX%%,*}"; else rex_block="${REX_BLOCK:-}"; fi
 
   mkdir -p "$MENUBAR_DIR" 2>/dev/null || return 0
 
@@ -229,16 +230,17 @@ write_state() {
       --arg tmux_window "$TMUX_WIN" \
       --arg tmux_pane "${TMUX_PANE:-}" \
       --arg tmux_tty "$TMUX_TTY" \
+      --arg rex_block "$rex_block" \
       --argjson agent_pid "$PPID" \
       --argjson subagents "$(subagent_count)" \
       --argjson updated_at "$(date +%s)" \
       '$ARGS.named' > "$tmp" 2>/dev/null || { rm -f "$tmp"; return 0; }
   else
-    printf '{"session_id":"%s","state":"%s","project":"%s","cwd":"%s","detail":"%s","agent":"%s","tmux_socket":"%s","tmux_session":"%s","tmux_window":"%s","tmux_pane":"%s","tmux_tty":"%s","agent_pid":%s,"subagents":%s,"updated_at":%s}\n' \
+    printf '{"session_id":"%s","state":"%s","project":"%s","cwd":"%s","detail":"%s","agent":"%s","tmux_socket":"%s","tmux_session":"%s","tmux_window":"%s","tmux_pane":"%s","tmux_tty":"%s","rex_block":"%s","agent_pid":%s,"subagents":%s,"updated_at":%s}\n' \
       "$(json_escape "$SESSION_ID")" "$state" "$(json_escape "$PROJECT")" \
       "$(json_escape "$CWD")" "$(json_escape "$detail")" "$(json_escape "$AGENT")" "$(json_escape "$socket")" \
       "$(json_escape "$TMUX_SESS")" "$(json_escape "$TMUX_WIN")" \
-      "$(json_escape "${TMUX_PANE:-}")" "$(json_escape "$TMUX_TTY")" "$PPID" "$(subagent_count)" "$(date +%s)" > "$tmp" 2>/dev/null \
+      "$(json_escape "${TMUX_PANE:-}")" "$(json_escape "$TMUX_TTY")" "$(json_escape "$rex_block")" "$PPID" "$(subagent_count)" "$(date +%s)" > "$tmp" 2>/dev/null \
       || { rm -f "$tmp"; return 0; }
   fi
 
@@ -391,12 +393,12 @@ set_last_message() {
 }
 
 # Shows the pre-rendered tmux_styled line, but only in the one case where it helps:
-# kitty is focused and the pane is somewhere else. Watching the pane needs no
+# the terminal is focused and the pane is somewhere else. Watching the pane needs no
 # message, and off screen the menu bar icon is the signal.
 notify() {
   local tmux_line="$1"
 
-  is_kitty_focused || return 0
+  is_terminal_focused || return 0
   [[ -n "$DISPLAY_CLIENT" ]] || return 0
   is_target_visible && return 0
 

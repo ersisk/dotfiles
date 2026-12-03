@@ -53,7 +53,8 @@ function send(payload) {
 
 // Rex reads an agent's state from OSC 7501 (rex-reviews keys "done" off it).
 // Claude Code reports it natively; opencode and kilo do not, so the plugin does.
-const IN_REX = Boolean(process.env.REX_SESSION);
+// Newer Rex sets only REX_BLOCK.
+const IN_REX = Boolean(process.env.REX_SESSION || process.env.REX_BLOCK);
 const REX_STATE = {
   UserPromptSubmit: "working",
   PreToolUse: "working",

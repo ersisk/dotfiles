@@ -193,6 +193,8 @@ def resume(h):
         # A second --resume on a running session would have two processes appending to one transcript.
         os.execvp("agent-jump", ["agent-jump", live["tmux_socket"], live["tmux_session"],
                                  str(live["tmux_window"]), live["tmux_pane"]])
+    if live and live.get("rex_block"):
+        os.execvp("agent-jump", ["agent-jump", "--rex", live["rex_block"]])
     cmd = {"claude": ["claude", "--resume", h.id],
            "kilo": ["kilo", "--session", h.id],
            "opencode": ["opencode", "--session", h.id]}[h.tool]

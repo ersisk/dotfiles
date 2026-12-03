@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# agent-jump — raise kitty and focus the tmux pane a Claude session runs in.
+# agent-jump — raise the terminal and focus the pane a Claude session runs in.
 #
-# Called by the agent-menubar app with the tmux coordinates the
-# agent-tmux-notify hook recorded:
-#   agent-jump <socket> <session> <window> <pane-id>
+# Called by the agent-menubar app with what the agent-tmux-notify hook recorded:
+#   agent-jump <socket> <session> <window> <pane-id>   a tmux pane
+#   agent-jump --rex <block-id>                        a Rex terminal without tmux
 #
 # Runs outside tmux, so the server is addressed through -S <socket> and
 # switch-client needs an explicit client: without $TMUX there is no current one.
@@ -13,19 +13,14 @@ set -uo pipefail
 # locale tmux mangles the emoji in session names and switch-client finds nothing.
 export LC_ALL=en_US.UTF-8
 
-socket="${1:-}"
-session="${2:-}"
-window="${3:-}"
-pane="${4:-}"
-
-bundle_id="${CLAUDE_NOTIFY_ACTIVATE:-net.kovidgoyal.kitty}"
+REX_BUNDLE_ID=com.superlogical.rex
 
 # `open -b` alone loses a race with AeroSpace when the terminal sits on another
 # workspace: measured one raise in three tries from a different workspace, while
 # asking AeroSpace directly worked three times out of three. It stays as the
 # fallback for when AeroSpace is not the window manager.
 raise_terminal() {
-  local wid
+  local bundle_id="$1" wid
   if command -v aerospace &>/dev/null; then
     wid=$(aerospace list-windows --all --format '%{window-id} %{app-bundle-id}' 2>/dev/null \
       | awk -v b="$bundle_id" '$2 == b { print $1; exit }')
@@ -35,10 +30,28 @@ raise_terminal() {
   fi
   open -b "$bundle_id" 2>/dev/null || true
 }
-raise_terminal
 
-[[ -n "$socket" && -n "$session" ]] || exit 0
-command -v tmux &>/dev/null || exit 0
+if [[ "${1:-}" == "--rex" ]]; then
+  block="${2:-}"
+  raise_terminal "$REX_BUNDLE_ID"
+  [[ -n "$block" ]] || exit 0
+  # The CLI ships inside the app bundle and is not on PATH unless linked.
+  rex=$(command -v rex || echo "/Applications/Rex.app/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex")
+  # focus only moves within a session; the app shows another one only through
+  # session.select, which needs Remote Control on in Rex's settings.
+  session=$("$rex" block inspect -s "$block" "$block" --json 2>/dev/null | jq -r '.session_id // empty')
+  [[ -n "$session" ]] && "$rex" do session.select "session_id=$session" >/dev/null 2>&1
+  "$rex" focus -s "$block" "$block" >/dev/null 2>&1
+  exit 0
+fi
+
+socket="${1:-}"
+session="${2:-}"
+window="${3:-}"
+pane="${4:-}"
+
+[[ -n "$socket" && -n "$session" ]] && command -v tmux &>/dev/null \
+  || { raise_terminal "${CLAUDE_NOTIFY_ACTIVATE:-net.kovidgoyal.kitty}"; exit 0; }
 
 tmux() { command tmux -S "$socket" "$@"; }
 
@@ -61,8 +74,33 @@ fi
 # case is jumping to a session nobody is attached to — then any attached client
 # will do. Without a client the select-* calls would only rearrange a session that
 # is not on screen, which looks exactly like nothing happening.
-client=$(tmux list-clients -t "$session" -F '#{client_name}' 2>/dev/null | head -1)
-[[ -n "$client" ]] || client=$(tmux list-clients -F '#{client_name}' 2>/dev/null | head -1)
+client=$(tmux list-clients -t "$session" -F '#{client_name}|#{client_pid}' 2>/dev/null | head -1)
+[[ -n "$client" ]] || client=$(tmux list-clients -F '#{client_name}|#{client_pid}' 2>/dev/null | head -1)
+client_pid="${client##*|}"
+client="${client%|*}"
+
+# The terminal to raise is whichever app the client runs in (kitty or Rex): the first
+# .app up the process tree. Rex terminals hang off a launchd-spawned server whose
+# path names the Rex bundle id instead.
+host_bundle() {
+  local pid="$1" ppid comm
+  while [[ -n "$pid" && "$pid" -gt 1 ]]; do
+    read -r ppid comm < <(ps -o ppid=,comm= -p "$pid" 2>/dev/null) || return 1
+    if [[ "$comm" == *"/$REX_BUNDLE_ID/"* ]]; then
+      echo "$REX_BUNDLE_ID"; return 0
+    fi
+    if [[ "$comm" == *.app/Contents/* ]]; then
+      plutil -extract CFBundleIdentifier raw -o - "${comm%%.app/Contents/*}.app/Contents/Info.plist" 2>/dev/null
+      return
+    fi
+    pid="$ppid"
+  done
+  return 1
+}
+bundle_id="${CLAUDE_NOTIFY_ACTIVATE:-}"
+[[ -n "$bundle_id" || -z "$client_pid" ]] || bundle_id=$(host_bundle "$client_pid")
+raise_terminal "${bundle_id:-net.kovidgoyal.kitty}"
+
 [[ -n "$client" ]] && tmux switch-client -c "$client" -t "$session" 2>/dev/null || true
 
 [[ -n "$window" ]] && tmux select-window -t "${session}:${window}" 2>/dev/null || true

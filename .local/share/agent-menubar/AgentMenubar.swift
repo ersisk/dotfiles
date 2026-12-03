@@ -195,6 +195,8 @@ struct Session {
     let tmuxWindow: String
     let tmuxPane: String
     let tmuxTty: String
+    // A Rex terminal without tmux; set only when the tmux fields are empty.
+    let rexBlock: String
     let agentPid: pid_t
     let subagents: Int
     let isRecovered: Bool
@@ -218,19 +220,20 @@ struct Session {
         tmuxWindow = str("tmux_window")
         tmuxPane = str("tmux_pane")
         tmuxTty = str("tmux_tty")
+        rexBlock = str("rex_block")
         agentPid = (obj["agent_pid"] as? NSNumber)?.int32Value ?? 0
         subagents = (obj["subagents"] as? NSNumber)?.intValue ?? 0
         isRecovered = (obj["recovered"] as? Bool) ?? false
         updatedAt = Date(timeIntervalSince1970: (obj["updated_at"] as? Double) ?? 0)
     }
 
-    // "Home:2", empty when the session was not started inside tmux.
+    // "Home:2", "Rex" for a Rex terminal, empty elsewhere.
     var context: String {
-        guard !tmuxSession.isEmpty else { return "" }
+        guard !tmuxSession.isEmpty else { return rexBlock.isEmpty ? "" : "Rex" }
         return tmuxWindow.isEmpty ? tmuxSession : "\(tmuxSession):\(tmuxWindow)"
     }
 
-    var isJumpable: Bool { !tmuxSocket.isEmpty && !tmuxSession.isEmpty }
+    var isJumpable: Bool { (!tmuxSocket.isEmpty && !tmuxSession.isEmpty) || !rexBlock.isEmpty }
 
     var subagentLabel: String {
         switch subagents {
@@ -431,6 +434,7 @@ let hotKeyModifiers = UInt32(controlKey | shiftKey)
 final class Controller: NSObject, NSMenuDelegate {
     private let stateDir: URL
     private let jumpTool: URL
+    private let rexFrontTool = NSHomeDirectory() + "/.config/bin/rex-front"
     private let tmuxBin: String?
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let menu = NSMenu()
@@ -683,6 +687,21 @@ final class Controller: NSObject, NSMenuDelegate {
             return shown
         }
 
+        // The block the Rex app shows, asked once per tick and only while Rex is in front:
+        // rex-front costs about half a second.
+        var rexFront: String??
+        func rexFrontBlock() -> String? {
+            if let cached = rexFront { return cached }
+            var block: String?
+            if NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.superlogical.rex",
+               let out = capture(rexFrontTool, []),
+               let obj = (try? JSONSerialization.jsonObject(with: Data(out.utf8))) as? [String: Any] {
+                block = obj["block_id"] as? String
+            }
+            rexFront = .some(block)
+            return block
+        }
+
         let ttys = agentTtys()
         let realPanes = Set(sessions.filter { !$0.isRecovered }.map(\.tmuxPane))
         var removed = false
@@ -711,6 +730,9 @@ final class Controller: NSObject, NSMenuDelegate {
                 } else if now.timeIntervalSince(session.updatedAt) > maxAge {
                     reason = "tmux server unreachable, aged out"
                 }
+            } else if !session.rexBlock.isEmpty, session.phase.clearsWhenSeen,
+                      rexFrontBlock() == session.rexBlock {
+                reason = "seen in Rex"
             } else if session.agentPid > 0,
                       now.timeIntervalSince(session.updatedAt) > agentGrace,
                       kill(session.agentPid, 0) != 0, errno == ESRCH {
@@ -1137,10 +1159,12 @@ final class Controller: NSObject, NSMenuDelegate {
 
     private func jump(to session: Session) {
         guard FileManager.default.isExecutableFile(atPath: jumpTool.path) else { return }
-        // Not waited on: raising kitty takes a moment and this runs on the main thread.
+        // Not waited on: raising the terminal takes a moment and this runs on the main thread.
         let proc = Process()
         proc.executableURL = jumpTool
-        proc.arguments = [session.tmuxSocket, session.tmuxSession, session.tmuxWindow, session.tmuxPane]
+        proc.arguments = session.rexBlock.isEmpty
+            ? [session.tmuxSocket, session.tmuxSession, session.tmuxWindow, session.tmuxPane]
+            : ["--rex", session.rexBlock]
         proc.standardOutput = FileHandle.nullDevice
         log("jump argv=\(proc.arguments ?? [])")
         proc.terminationHandler = { [weak self] p in self?.log("jump exit=\(p.terminationStatus)") }

@@ -3,7 +3,7 @@
 # The contract is written down in README.md next to this file. The reader lives here because the
 # app that defines it (AgentMenubar.swift) is in this directory too; two separate
 # callers source it:
-#   agent-next.sh                      (tmux, prefix + j)
+#   agent-next.sh                      (tmux prefix + j, Rex cmd+shift+j)
 #   .config/raycast/scripts/agent-jump.sh
 # The tmux side used to carry its own copy, justified as "do not source a file on a
 # keypress". Measured: no difference (empty bash 2.2 ms, with the source 2.0 ms).
@@ -65,21 +65,22 @@ short_age() {
   else printf '%dd' $(( secs / 86400 )); fi
 }
 
-# prio, state, project, agent, age, session, window, pane, socket, detail — joined
-# with $AGENT_ROW_SEP.
+# prio, state, project, agent, age, session, window, pane, socket, rex_block, detail —
+# joined with $AGENT_ROW_SEP. A Rex row has rex_block and no tmux fields.
 # detail stays last: it is the one field whose text this reader does not control.
 emit_rows() {
-  local f line state sess agent now
+  local f line state sess rex agent now
   now=$(date +%s)   # once, not per row
   for f in "$STATE_DIR"/*.json; do
     [[ -r "$f" ]] || continue
     line=$(< "$f")
     state=$(json_field "$line" state)
     sess=$(json_field "$line" tmux_session)
-    [[ -n "$sess" ]] || continue
+    rex=$(json_field "$line" rex_block)
+    [[ -n "$sess" || -n "$rex" ]] || continue
     # Files written before the field existed are Claude Code's.
     agent=$(json_field "$line" agent)
-    printf "%s${AGENT_ROW_SEP}%s${AGENT_ROW_SEP}%s${AGENT_ROW_SEP}%s${AGENT_ROW_SEP}%s${AGENT_ROW_SEP}%s${AGENT_ROW_SEP}%s${AGENT_ROW_SEP}%s${AGENT_ROW_SEP}%s${AGENT_ROW_SEP}%s\n" \
+    printf "%s${AGENT_ROW_SEP}%s${AGENT_ROW_SEP}%s${AGENT_ROW_SEP}%s${AGENT_ROW_SEP}%s${AGENT_ROW_SEP}%s${AGENT_ROW_SEP}%s${AGENT_ROW_SEP}%s${AGENT_ROW_SEP}%s${AGENT_ROW_SEP}%s${AGENT_ROW_SEP}%s\n" \
       "$(state_prio "$state")" "$state" \
       "$(json_field "$line" project)" \
       "${agent:-claude}" \
@@ -88,6 +89,7 @@ emit_rows() {
       "$(json_field "$line" tmux_window)" \
       "$(json_field "$line" tmux_pane)" \
       "$(json_field "$line" tmux_socket)" \
+      "$rex" \
       "$(json_field "$line" detail)"
   done | sort -t"$AGENT_ROW_SEP" -k1,1n -k6,6
 }

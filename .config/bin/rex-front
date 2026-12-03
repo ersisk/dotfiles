@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+#
+# rex-front — prints, as JSON, what the Rex app shows right now: session_id, label,
+# block_id (the focused block of the active window) and cwd. {} when Rex is not
+# running. The session the app shows is the one whose block size it last set.
+
+set -euo pipefail
+
+# The CLI ships inside the app bundle and is not on PATH unless linked.
+rex=$(command -v rex || echo "/Applications/Rex.app/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex")
+
+"$rex" --autostart=false do - --json 2>/dev/null <<'LUA' || echo '{}'
+local list, err = rex.call("session.attach_all", { event_scope = "session" })
+if err ~= nil then error(err, 0) end
+local best
+for _, s in ipairs(list.sessions or {}) do
+  local view = rex.call("session.view", { session_id = s.session_id })
+  for _, w in ipairs((view and view.windows) or {}) do
+    if w.window_id == view.active_window_id and w.focused_block_id then
+      local args = { session_id = s.session_id, block_id = w.focused_block_id, args = {}, method = "size" }
+      local size = rex.call("block.method", args)
+      local shown
+      for _, d in ipairs((size and size.desired) or {}) do
+        if shown == nil or d.updated_at > shown then shown = d.updated_at end
+      end
+      if shown and (best == nil or shown > best.shown_at) then
+        args.method = "process"
+        local proc = rex.call("block.method", args)
+        best = { session_id = s.session_id, label = s.label, block_id = w.focused_block_id, shown_at = shown,
+                 cwd = proc and proc.foreground and proc.foreground.cwd }
+      end
+    end
+  end
+end
+return best or {}
+LUA

@@ -13,7 +13,9 @@ commands in `.config/raycast/scripts`.
   closed or moved, so the recorded `session:window` is a hint as old as the last hook
   event and `agent-jump` re-derives the pair from the pane before switching. On a stale
   index `select-window` fails and `select-pane` merely rearranges an off-screen window
-  — a jump that looks like it did nothing.
+  — a jump that looks like it did nothing. An agent in a Rex terminal without tmux
+  records `rex_block` instead; `agent-jump --rex` switches the Rex app to it, which
+  needs Remote Control on in Rex's settings.
 - **One reader, `agent-state.sh`**, next to the app that defines the contract.
   `agent-next.sh` and the Raycast jump script source it. The tmux side used to carry
   its own copy to avoid sourcing a file on a keypress; measured, that costs nothing
