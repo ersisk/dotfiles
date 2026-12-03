@@ -54,8 +54,10 @@ case "$kind" in
   t2)            claude "/gtc-t2-review #$n" ;;
   # The TUI sends --prompt as plain text, so a /t2-review command would not expand.
   t2-kilo)       kilo t2-lead "Follow ~/.config/kilo/command/t2-review.md exactly for PR #$n" ;;
-  detailed)      claude "Detaylı Review #$n" ;;
-  detailed-kilo) kilo code "Use the gtc-pr-review skill to review PR #$n" ;;
+  # The skill assumes the work backend repo; without a local clone the tab opens in
+  # $HOME and a bare #N reviews the backend PR of that number.
+  detailed)      claude "Detaylı Review $repo#$n" ;;
+  detailed-kilo) kilo code "Use the gtc-pr-review skill to review PR $repo#$n" ;;
   summary)       claude "/pr-summary #$n" ;;
   fix)           claude "/pr-review-loop $repo#$n" ;;
   *) echo "review-launch: unknown kind $kind" >&2; exit 2 ;;
