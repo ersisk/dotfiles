@@ -85,9 +85,8 @@ name = "💼 Main"
 alias = "gc"
 alias_auto_connect = true
 path = "$WORK_MAIN"
-# One window: gh dash on top, pr-dash in a pane below. -d keeps focus on gh dash;
-# pr-dash is typed into the new pane's shell so the pane survives quitting it.
-startup_command = "tmux rename-window -t $TMUX_PANE '󰊤 GHDash'; tmux send-keys -t $(tmux split-window -v -d -P -F '#{pane_id}' -t $TMUX_PANE) 'pr-dash --tab replies' Enter; clear; gh dash"
+# One window: gh dash on top, pr-dash in a pane below (main-dash, tmux or Rex).
+startup_command = "main-dash; clear; gh dash"
 
 [[session]]
 name = "💼 Notif"

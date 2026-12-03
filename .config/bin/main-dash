@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+#
+# main-dash — lays out the 💼 Main sesh session in tmux or Rex: names the window
+# GHDash and puts pr-dash in a pane below. The caller then runs gh dash in the top
+# pane. pr-dash is typed into the new pane's shell so the pane survives quitting it.
+
+set -euo pipefail
+
+name='󰊤 GHDash'
+cmd='pr-dash --tab replies'
+
+if [[ -n "${TMUX:-}" ]]; then
+  tmux rename-window -t "$TMUX_PANE" "$name"
+  # -d keeps focus on the gh dash pane.
+  pane=$(tmux split-window -v -d -P -F '#{pane_id}' -t "$TMUX_PANE")
+  tmux send-keys -t "$pane" "$cmd" Enter
+  exit 0
+fi
+
+if [[ -n "${REX_BLOCK:-}" ]]; then
+  # The CLI ships inside the app bundle and is not on PATH unless linked.
+  rex=$(command -v rex || echo "/Applications/Rex.app/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex")
+  win=$("$rex" block inspect -s "$REX_BLOCK" "$REX_BLOCK" --json | jq -r '.block.window_id')
+  "$rex" window rename -s "$REX_BLOCK" "$win" "$name"
+  block=$("$rex" split -s "$REX_BLOCK" -b "$REX_BLOCK" --split=below --focus=false --json | jq -r '.block_ids[0]')
+  "$rex" send -s "$REX_BLOCK" -b "$block" "$cmd"$'\n'
+  exit 0
+fi
+
+echo "main-dash: run this inside tmux or Rex" >&2
+exit 1
