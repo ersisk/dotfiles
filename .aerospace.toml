@@ -237,12 +237,12 @@ A = ['secondary', 'main']
 D = ['secondary', 'main']
 E = ['secondary', 'main']
 M = ['secondary', 'main']
-R = ['secondary', 'main']
 W = ['secondary', 'main']
 
 B = 'built-in'
 N = 'built-in'
 P = 'built-in'
+R = 'main'
 T = 'built-in'
 
 # ==============================================================================
