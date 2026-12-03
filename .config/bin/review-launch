@@ -12,7 +12,9 @@
 #   fix          claude  /pr-review-loop
 #
 # Claude runs in the settings' default permission mode; REVIEW_LAUNCH_CLAUDE_ARGS adds
-# flags (e.g. --dangerously-skip-permissions). KILO_MODEL / KILO_VARIANT pick kilo's model.
+# flags (e.g. --dangerously-skip-permissions). KILO_MODEL / KILO_VARIANT pick kilo's model;
+# the default is WORK_KILO_MODEL from work-paths.fish, which keeps the gateway name out of
+# this public repo.
 
 set -uo pipefail
 
@@ -37,12 +39,17 @@ if [[ -n "$claim" ]] && command -v pr-claim >/dev/null; then
   fi
 fi
 
-model="${KILO_MODEL:-example-llmgateway/claude-opus-5-5}"
+model="${KILO_MODEL:-${WORK_KILO_MODEL:-}}"
 kilo() {
   # The kilo TUI reads effort only from its own model.json, so review tabs get a
   # private state dir; kv.json carries the user's theme over.
   local xdg="${XDG_STATE_HOME:-$HOME/.local/state}/review-launch/kilo-xdg"
   mkdir -p "$xdg/kilo"
+  if [[ -z "$model" ]]; then
+    echo "review-launch: set WORK_KILO_MODEL in ~/.config/fish/conf.d/work-paths.fish" >&2
+    sleep 8
+    exit 1
+  fi
   printf '{"variant":{"%s":"%s"}}' "$model" "${KILO_VARIANT:-high}" > "$xdg/kilo/model.json"
   cp "$HOME/.local/state/kilo/kv.json" "$xdg/kilo/" 2>/dev/null
   XDG_STATE_HOME="$xdg" exec command kilo --auto --agent "$1" -m "$model" --prompt "$2"

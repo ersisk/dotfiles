@@ -20,6 +20,9 @@ set -gx WORK_MAIN_REPO main-project
 set -gx WORK_TELI_REPO other-repo
 set -gx WORK_TELI $WORK_ROOT/other-repo
 
+# kilo's model for review-launch, as provider/model.
+set -gx WORK_KILO_MODEL your-gateway/model-name
+
 # For the log_search container path (optional; unset means the container is skipped)
 set -gx GTC_CONTAINER your-app-container
 
