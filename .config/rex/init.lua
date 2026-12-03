@@ -56,7 +56,10 @@ local function run(ctx, argv)
     timeout = 10,
   })
   if r == nil or not r.ok then
-    error(r and r.stderr ~= "" and r.stderr or (argv[1] .. " failed"), 0)
+    -- sesh styles its errors over several lines under an "ERROR" badge, and a toast
+    -- shows only the first line.
+    local msg = (r and r.stderr or ""):gsub("\27%[[%d;]*m", ""):gsub("^%s*ERROR%s*", ""):gsub("%s+", " ")
+    error(msg ~= "" and msg or (argv[1] .. " failed"), 0)
   end
   return r.stdout
 end
