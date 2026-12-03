@@ -7,7 +7,7 @@
 # @raycast.icon 🔔
 # @raycast.description Raise the terminal on the Claude session that wants attention.
 
-export PATH="$HOME/.config/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+export PATH="$HOME/.config/bin:$HOME/.local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 # Raycast hands scripts a BCP-47 LC_ALL that setlocale rejects; tmux then runs in C
 # and mangles the emoji in session names, so every -t lookup below misses.
 export LC_ALL=en_US.UTF-8

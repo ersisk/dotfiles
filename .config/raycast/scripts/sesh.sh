@@ -8,7 +8,7 @@
 # @raycast.description Raise the terminal (tmux or Rex) and switch to the matching sesh session.
 # @raycast.argument1 { "type": "text", "placeholder": "session", "optional": true }
 
-export PATH="$HOME/.config/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+export PATH="$HOME/.config/bin:$HOME/.local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 # Raycast hands scripts a BCP-47 LC_ALL that setlocale rejects; tmux then runs in C
 # and mangles the emoji in session names, so client_last_session comes back unusable.
 export LC_ALL=en_US.UTF-8
@@ -19,9 +19,9 @@ JUMP="${AGENT_JUMP:-$HOME/.local/bin/agent-jump}"
 query="${1:-}"
 
 # sesh drives Rex when REX_BLOCK is set; any value works from outside a pane. It
-# needs the rex CLI on PATH, and Remote Control on in Rex to switch sessions.
+# needs Remote Control on in Rex to switch sessions.
 if [[ "$(front-mux)" == rex ]]; then
-  export REX_BLOCK=rex PATH="$PATH:/Applications/Rex.app/Contents/Helpers/Rex Server.rex/Contents/MacOS"
+  export REX_BLOCK=rex
   "$JUMP" --rex ""
   if [[ -z "$query" ]]; then
     out=$(sesh last 2>&1) || { echo "${out:-no last session}"; exit 0; }

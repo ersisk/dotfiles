@@ -20,7 +20,7 @@ git -C "$repo_dir" rev-parse --git-dir >/dev/null 2>&1 || repo_dir=${WORK_MAIN:-
 if [ -n "$TMUX" ] || [ -z "$REX_BLOCK" ]; then
   kill_cmd='tmux kill-session -t {2..}'
 else
-  kill_cmd="'$(command -v rex || echo "/Applications/Rex.app/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex")' session kill {2..}"
+  kill_cmd='rex session kill {2..}'
 fi
 
 selected=$(

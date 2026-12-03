@@ -6,10 +6,8 @@
 
 set -euo pipefail
 
-# The CLI ships inside the app bundle and is not on PATH unless linked.
-rex=$(command -v rex || echo "/Applications/Rex.app/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex")
 
-"$rex" --autostart=false do - --json 2>/dev/null <<'LUA' || echo '{}'
+rex --autostart=false do - --json 2>/dev/null <<'LUA' || echo '{}'
 local list, err = rex.call("session.attach_all", { event_scope = "session" })
 if err ~= nil then error(err, 0) end
 local best

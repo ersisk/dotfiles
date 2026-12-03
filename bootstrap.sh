@@ -79,6 +79,11 @@ check_link() { [[ "$(readlink "$2")" == "$1" ]]; }
 fix_link() { mkdir -p "$(dirname "$2")" && ln -sf "$1" "$2"; }
 check_lazygit() { check_link "$repo/.config/lazygit/config.yml" "$app_support/lazygit/config.yml"; }
 fix_lazygit() { fix_link "$repo/.config/lazygit/config.yml" "$app_support/lazygit/config.yml"; }
+# The CLI ships inside the app bundle and is not on PATH; every script calls plain
+# `rex`, so a Rex rename is fixed here and nowhere else.
+rex_cli="/Applications/Rex.app/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex"
+check_rex() { [[ ! -x "$rex_cli" ]] || check_link "$rex_cli" "$HOME/.local/bin/rex"; }
+fix_rex() { fix_link "$rex_cli" "$HOME/.local/bin/rex"; }
 check_lazydocker() { check_link "$repo/.config/lazydocker/config.yml" "$app_support/lazydocker/config.yml"; }
 fix_lazydocker() { fix_link "$repo/.config/lazydocker/config.yml" "$app_support/lazydocker/config.yml"; }
 
@@ -169,6 +174,7 @@ step "fish work-paths.fish" check_work_paths fix_work_paths
 step "claude settings.json" check_claude_settings fix_claude_settings
 step "lazygit config link" check_lazygit fix_lazygit
 step "lazydocker config link" check_lazydocker fix_lazydocker
+step "rex CLI link" check_rex fix_rex
 step "screen-ocr binary" check_screen_ocr fix_screen_ocr
 step "agent-menubar binary" check_agent_menubar_bin fix_agent_menubar_bin
 step "agent-menubar agent" check_agent_menubar fix_agent_menubar

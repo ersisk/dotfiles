@@ -40,17 +40,16 @@ tab_action("cmd+shift+e", "editor_diff_tab", "Editor Diff", { "nvim", "+CodeDiff
 -- sessions needs Remote Control on in Rex Settings > General.
 local home = os.getenv("HOME")
 local sesh = "/opt/homebrew/bin/sesh"
-local rex_dir = home .. "/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS"
 local tmux_dir = home .. "/.config/tmux/"
 
--- rex.exec starts with a bare env: the tools need brew and the rex binary on PATH,
+-- rex.exec starts with a bare env: the tools need brew and rex (~/.local/bin) on PATH,
 -- and the acting pane in REX_BLOCK.
 local function run(ctx, argv)
   local r = rex.exec(argv, {
     env = {
       HOME = home,
       LANG = "en_US.UTF-8",
-      PATH = home .. "/.config/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:" .. rex_dir,
+      PATH = home .. "/.config/bin:" .. home .. "/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin",
       REX_BLOCK = ctx.block_id or "rex",
     },
     timeout = 10,

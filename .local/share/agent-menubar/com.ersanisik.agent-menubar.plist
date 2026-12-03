@@ -10,9 +10,9 @@
   </array>
   <key>EnvironmentVariables</key>
   <dict>
-    <!-- launchd hands down a bare PATH; agent-jump needs brew's tmux. -->
+    <!-- launchd hands down a bare PATH; agent-jump needs brew's tmux and rex. -->
     <key>PATH</key>
-    <string>/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+    <string>/Users/ersanisik/.local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
     <!-- Without a UTF-8 locale tmux mangles its own output: emoji session names come
          back as "__ Main" and a tab in a format string turns into "_". -->
     <key>LANG</key>

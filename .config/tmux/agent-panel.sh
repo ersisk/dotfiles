@@ -100,18 +100,17 @@ run() {
 
 # Rex keeps no per-block options, so the panel is found by its label.
 toggle_rex() {
-  local rex win panel
-  rex=$(command -v rex || echo "/Applications/Rex.app/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex")
-  win=$("$rex" block inspect -s "$REX_BLOCK" "$REX_BLOCK" --json | jq -r '.block.window_id')
-  panel=$("$rex" block ls -s "$REX_BLOCK" -w "$win" --json |
+  local win panel
+  win=$(rex block inspect -s "$REX_BLOCK" "$REX_BLOCK" --json | jq -r '.block.window_id')
+  panel=$(rex block ls -s "$REX_BLOCK" -w "$win" --json |
     jq -r '.blocks[] | select(.label == "agent-panel") | .block_id' | head -1)
   if [[ -z "$panel" ]]; then
-    "$rex" split -s "$REX_BLOCK" -b "$REX_BLOCK" --split=left --ratio 30 \
+    rex split -s "$REX_BLOCK" -b "$REX_BLOCK" --split=left --ratio 30 \
       --label agent-panel -- "$self" run >/dev/null
   elif [[ "$panel" == "$REX_BLOCK" ]]; then
-    "$rex" block close -s "$REX_BLOCK" "$panel" >/dev/null
+    rex block close -s "$REX_BLOCK" "$panel" >/dev/null
   else
-    "$rex" focus -s "$REX_BLOCK" "$panel" >/dev/null
+    rex focus -s "$REX_BLOCK" "$panel" >/dev/null
   fi
 }
 

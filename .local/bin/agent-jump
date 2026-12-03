@@ -35,13 +35,11 @@ if [[ "${1:-}" == "--rex" ]]; then
   block="${2:-}"
   raise_terminal "$REX_BUNDLE_ID"
   [[ -n "$block" ]] || exit 0
-  # The CLI ships inside the app bundle and is not on PATH unless linked.
-  rex=$(command -v rex || echo "/Applications/Rex.app/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex")
   # focus only moves within a session; the app shows another one only through
   # session.select, which needs Remote Control on in Rex's settings.
-  session=$("$rex" block inspect -s "$block" "$block" --json 2>/dev/null | jq -r '.session_id // empty')
-  [[ -n "$session" ]] && "$rex" do session.select "session_id=$session" >/dev/null 2>&1
-  "$rex" focus -s "$block" "$block" >/dev/null 2>&1
+  session=$(rex block inspect -s "$block" "$block" --json 2>/dev/null | jq -r '.session_id // empty')
+  [[ -n "$session" ]] && rex do session.select "session_id=$session" >/dev/null 2>&1
+  rex focus -s "$block" "$block" >/dev/null 2>&1
   exit 0
 fi
 

@@ -18,12 +18,10 @@ if [[ -n "${TMUX:-}" ]]; then
 fi
 
 if [[ -n "${REX_BLOCK:-}" ]]; then
-  # The CLI ships inside the app bundle and is not on PATH unless linked.
-  rex=$(command -v rex || echo "/Applications/Rex.app/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex")
-  win=$("$rex" block inspect -s "$REX_BLOCK" "$REX_BLOCK" --json | jq -r '.block.window_id')
-  "$rex" window rename -s "$REX_BLOCK" "$win" "$name"
-  block=$("$rex" split -s "$REX_BLOCK" -b "$REX_BLOCK" --split=below --focus=false --json | jq -r '.block_ids[0]')
-  "$rex" send -s "$REX_BLOCK" -b "$block" "$cmd"$'\n'
+  win=$(rex block inspect -s "$REX_BLOCK" "$REX_BLOCK" --json | jq -r '.block.window_id')
+  rex window rename -s "$REX_BLOCK" "$win" "$name"
+  block=$(rex split -s "$REX_BLOCK" -b "$REX_BLOCK" --split=below --focus=false --json | jq -r '.block_ids[0]')
+  rex send -s "$REX_BLOCK" -b "$block" "$cmd"$'\n'
   exit 0
 fi
 

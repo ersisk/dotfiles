@@ -7,7 +7,7 @@
 # @raycast.icon ⌨️
 # @raycast.description Raise the terminal and open the shortcut panel in a tmux or Rex popup.
 
-export PATH="$HOME/.config/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+export PATH="$HOME/.config/bin:$HOME/.local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 set -uo pipefail
 
 SOCKET="${TMUX_SOCKET:-/tmp/tmux-$(id -u)/default}"
@@ -19,8 +19,7 @@ PANEL="$HOME/.config/tmux/keys-panel.sh"
 if [[ "$(front-mux)" == rex ]]; then
   "$JUMP" --rex ""
   front=$(rex-front)
-  rex=$(command -v rex || echo "/Applications/Rex.app/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex")
-  "$rex" do -s "$(jq -r '.session_id // empty' <<< "$front")" -b "$(jq -r '.block_id // empty' <<< "$front")" \
+  rex do -s "$(jq -r '.session_id // empty' <<< "$front")" -b "$(jq -r '.block_id // empty' <<< "$front")" \
     keys_panel >/dev/null 2>&1 &
   exit 0
 fi
