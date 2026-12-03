@@ -1,4 +1,4 @@
-"""Turns kitty, tmux, aerospace and Raycast shortcuts into fzf rows
+"""Turns kitty, tmux, Rex, aerospace and Raycast shortcuts into fzf rows
 (see keys-panel.sh).
 
 The source is the config files themselves: the comment above each map in
@@ -31,6 +31,7 @@ FISH_CONF = os.path.join(HOME, ".config/fish/config.fish")
 FISH_FUNCTIONS = os.path.join(HOME, ".config/fish/functions")
 AEROSPACE_CONF = os.path.join(HOME, ".aerospace.toml")
 RAYCAST_README = os.path.join(HOME, ".config/raycast/scripts/README.md")
+REX_INIT = os.path.join(HOME, ".config/rex/init.lua")
 
 # tails like "(Cmd+Shift+E -> Ctrl+A, Shift+E)" drown out the meaningful part of the comment
 ARROW = re.compile(r"\s*\(?\s*(Cmd|⌘)[^)]*->[^)]*\)?\s*$", re.IGNORECASE)
@@ -59,6 +60,8 @@ MOVE_NODE = re.compile(r"^move-node-to-workspace (\S+)$")
 MD_ROW = re.compile(r"^\|(?P<cells>.+)\|$")
 # "⌃⌥J" -> modifier run + base key
 GLYPH_RUN = re.compile(r"^(?P<mods>[⌘⇧⌃⌥]+)(?P<base>.+)$")
+# init.lua: tab_action("cmd+a", "claude_tab", "New Claude Tab", ...) and action(...)
+REX_BIND = re.compile(r'^(?:tab_)?action\("(?P<key>[^"]+)",\s*"[^"]+",\s*"(?P<title>[^"]+)"')
 
 PREFIX = "^a"
 # read via fzf --ansi; visually separates alias rows from shortcuts
@@ -271,6 +274,21 @@ def parse_raycast():
     return rows
 
 
+def parse_rex():
+    """The keys init.lua binds through its tab_action and action helpers."""
+    try:
+        with open(REX_INIT, encoding="utf-8") as fh:
+            lines = fh.read().splitlines()
+    except OSError:
+        return []
+    rows = []
+    for line in lines:
+        m = REX_BIND.match(line.strip())
+        if m:
+            rows.append({"kitty": pretty_key(m.group("key")), "tmux": "", "desc": m.group("title"), "section": "rex"})
+    return rows
+
+
 def parse_alias():
     """config.fish aliases + fish/functions/*.fish (custom commands)."""
     rows = []
@@ -444,7 +462,7 @@ def term_width(default=80):
 
 
 def main():
-    rows = merge(parse_kitty(), parse_tmux()) + parse_aerospace() + parse_raycast() + parse_alias()
+    rows = merge(parse_kitty(), parse_tmux()) + parse_rex() + parse_aerospace() + parse_raycast() + parse_alias()
     if not rows:
         sys.exit("no shortcuts found")
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# keys-panel — shows the kitty + tmux + aerospace + Raycast shortcuts in a
+# keys-panel — shows the kitty + tmux + Rex + aerospace + Raycast shortcuts in a
 # searchable list.
 #
 # The source is the config files themselves (see keys-panel.py), no separate
@@ -33,7 +33,7 @@ selection="$(printf '%s\n' "$rows" | fzf \
     --layout=reverse \
     --info=inline \
     --border=rounded \
-    --border-label=' Shortcuts (kitty · tmux · aerospace · raycast) ' \
+    --border-label=' Shortcuts (kitty · tmux · rex · aerospace · raycast) ' \
     --ansi \
     --no-multi \
     --pointer='▶' \
