@@ -64,39 +64,36 @@ keybindings:
           name: code review
           # gh-repo-path: {{.RepoPath}} would need a repoPaths map of org and repo
           # names in this file, and this repo is public.
-          # -d: keep the focus here so several reviews can be started back to back.
-          # remain-on-exit failed: a window opened with -d that dies immediately goes
-          # unseen; a failed one stays on screen, a successful one closes as before.
-          # The xargs placeholder is % — so {} does not clash with the gh-dash template.
+          # mux-tab opens it in tmux or Rex, in the background so several reviews can
+          # be started back to back; a failed tab stays open so its error is seen.
           command: >-
-            tmux new-window -d -P -F '#{window_id}' -c "$(gh-repo-path {{.RepoName}})" -n "PR-{{.PrNumber}}" "review-launch detailed {{.RepoName}} {{.PrNumber}}" | xargs -I% tmux set-window-option -t % remain-on-exit failed
+            mux-tab "PR-{{.PrNumber}}" "$(gh-repo-path {{.RepoName}})" "review-launch detailed {{.RepoName}} {{.PrNumber}}"
         - key: B
           name: t2 review
           command: >-
-            tmux new-window -d -P -F '#{window_id}' -c "$(gh-repo-path {{.RepoName}})" -n "FT2-{{.PrNumber}}" "review-launch t2 {{.RepoName}} {{.PrNumber}}" | xargs -I% tmux set-window-option -t % remain-on-exit failed
+            mux-tab "FT2-{{.PrNumber}}" "$(gh-repo-path {{.RepoName}})" "review-launch t2 {{.RepoName}} {{.PrNumber}}"
         - key: S
           name: pr summary
           command: >-
-            tmux new-window -d -P -F '#{window_id}' -c "$(gh-repo-path {{.RepoName}})" -n "SUM-{{.PrNumber}}" "review-launch summary {{.RepoName}} {{.PrNumber}}" | xargs -I% tmux set-window-option -t % remain-on-exit failed
+            mux-tab "SUM-{{.PrNumber}}" "$(gh-repo-path {{.RepoName}})" "review-launch summary {{.RepoName}} {{.PrNumber}}"
         - key: K
           name: kilo review
           command: >-
-            tmux new-window -d -P -F '#{window_id}' -c "$(gh-repo-path {{.RepoName}})" -n "KC-{{.PrNumber}}" "review-launch detailed-kilo {{.RepoName}} {{.PrNumber}}" | xargs -I% tmux set-window-option -t % remain-on-exit failed
+            mux-tab "KC-{{.PrNumber}}" "$(gh-repo-path {{.RepoName}})" "review-launch detailed-kilo {{.RepoName}} {{.PrNumber}}"
         - key: L
           name: kilo t2 review
           command: >-
-            tmux new-window -d -P -F '#{window_id}' -c "$(gh-repo-path {{.RepoName}})" -n "KT2-{{.PrNumber}}" "review-launch t2-kilo {{.RepoName}} {{.PrNumber}}" | xargs -I% tmux set-window-option -t % remain-on-exit failed
+            mux-tab "KT2-{{.PrNumber}}" "$(gh-repo-path {{.RepoName}})" "review-launch t2-kilo {{.RepoName}} {{.PrNumber}}"
         - key: F
           name: pr revize
           # Same launch as pr-dash's c key (replies tab); c and C are already taken here.
           command: >-
-            tmux new-window -d -P -F '#{window_id}' -c "$(gh-repo-path {{.RepoName}})" -n "REV-{{.PrNumber}}" "review-launch fix {{.RepoName}} {{.PrNumber}}" | xargs -I% tmux set-window-option -t % remain-on-exit failed
+            mux-tab "REV-{{.PrNumber}}" "$(gh-repo-path {{.RepoName}})" "review-launch fix {{.RepoName}} {{.PrNumber}}"
         - key: D
           name: codediff in nvim
           # PR branches are rarely fetched already, so origin/<head> would not resolve.
-          # remain-on-exit failed: without it a failing fetch closes the window unseen.
           command: >-
-            tmux new-window -P -F '#{window_id}' -c "$(gh-repo-path {{.RepoName}})" -n "diff-{{.PrNumber}}" "git fetch --quiet origin {{.BaseRefName}} {{.HeadRefName}} && nvim -c 'CodeDiffSolo origin/{{.BaseRefName}} origin/{{.HeadRefName}}'" | xargs -I% tmux set-window-option -t % remain-on-exit failed
+            mux-tab -f "diff-{{.PrNumber}}" "$(gh-repo-path {{.RepoName}})" "git fetch --quiet origin {{.BaseRefName}} {{.HeadRefName}} && nvim -c 'CodeDiffSolo origin/{{.BaseRefName}} origin/{{.HeadRefName}}'"
 theme:
     ui:
         sectionsShowCount: true

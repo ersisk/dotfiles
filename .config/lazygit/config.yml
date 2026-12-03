@@ -39,9 +39,9 @@ git:
       command: difft --color=always --display=inline
 
 customCommands:
-  # Opens the selected commit against its parent in CodeDiff. lazygit stays open, nvim in its own tmux window.
+  # Opens the selected commit against its parent in CodeDiff. lazygit stays open, nvim in its own tab (tmux or Rex).
   - key: "X"
     context: "commits, subCommits, reflogCommits"
-    description: "CodeDiff in new tmux window"
-    command: 'tmux new-window -n " CodeDiff" "nvim ''+CodeDiff {{.SelectedLocalCommit.Sha}}~1 {{.SelectedLocalCommit.Sha}}''"'
+    description: "CodeDiff in new tab"
+    command: 'mux-tab -f " CodeDiff" "$(pwd)" "nvim ''+CodeDiff {{.SelectedLocalCommit.Sha}}~1 {{.SelectedLocalCommit.Sha}}''"'
     output: none

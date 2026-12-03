@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+#
+# mux-tab — open a shell command in a new tab of whichever multiplexer this runs in:
+# tmux first (it wins when nested inside Rex), then Rex. The same order as pr-dash.
+#
+#   mux-tab [-f] <name> <cwd> <command>
+#
+# The tab opens in the background unless -f is given. A command that fails keeps its
+# tab open so the error stays readable; one that succeeds closes it.
+
+set -euo pipefail
+
+focus=0
+[[ "${1:-}" == "-f" ]] && { focus=1; shift; }
+name=${1:?usage: mux-tab [-f] <name> <cwd> <command>}
+cwd=${2:?usage: mux-tab [-f] <name> <cwd> <command>}
+cmd=${3:?usage: mux-tab [-f] <name> <cwd> <command>}
+
+if [[ -n "${TMUX:-}" ]]; then
+  args=(new-window -P -F '#{window_id}' -c "$cwd" -n "$name")
+  (( focus )) || args+=(-d)
+  win=$(tmux "${args[@]}" "$cmd")
+  tmux set-window-option -t "$win" remain-on-exit failed
+  exit 0
+fi
+
+if [[ -n "${REX_BLOCK:-}" ]]; then
+  # The CLI ships inside the app bundle and is not on PATH unless linked.
+  rex=$(command -v rex || echo "/Applications/Rex.app/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex")
+  focus_flag=--focus=false
+  (( focus )) && focus_flag=--focus=true
+  # Rex has no remain-on-exit; --keep-open would keep successful tabs too.
+  # The inner sh keeps an `exit` in the command from skipping the prompt.
+  keep='sh -c "$1"; s=$?; [ "$s" -eq 0 ] || { printf "\n[exited %d] press enter to close" "$s"; read -r _; }'
+  # -s takes a block ID and resolves its session.
+  "$rex" window new -s "$REX_BLOCK" "$name" -c "$cwd" "$focus_flag" -- sh -c "$keep" sh "$cmd" >/dev/null
+  exit 0
+fi
+
+echo "mux-tab: run this inside tmux or Rex" >&2
+exit 1
