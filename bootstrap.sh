@@ -49,7 +49,12 @@ check_bundle() { brew_env brew bundle check --no-upgrade --file "$repo/Brewfile"
 fix_bundle() { brew_env brew bundle install --no-upgrade --file "$repo/Brewfile"; }
 
 stow_dry() { stow -n -v -d "$repo" -t "$HOME" . 2>&1; }
-check_stow() { command -v stow && ! stow_dry | rg -q 'LINK:|UNLINK:|conflict|cannot stow|aborted'; }
+# Captured first: under pipefail, rg -q exiting early SIGPIPEs stow and the negated
+# pipeline reads as success, so a missing link passed the check.
+check_stow() {
+  local out
+  command -v stow && out=$(stow_dry) && ! rg -q 'LINK:|UNLINK:|conflict|cannot stow|aborted' <<< "$out"
+}
 fix_stow() {
   stow_dry | rg -q 'conflict|cannot stow|aborted' && { stow_dry | rg 'conflict|cannot stow|existing target' >&2; return 1; }
   stow -d "$repo" -t "$HOME" .
