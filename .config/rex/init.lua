@@ -1,10 +1,14 @@
 local terminal = "com.superlogical.terminal"
 
--- pwd comes back as a file:// URL when the shell reports it via OSC 7.
+-- pwd comes back as a file:// URL when the shell reports it via OSC 7. It is empty
+-- while a full-screen program such as claude runs, so fall back to that process's cwd.
 local function pane_cwd(block_id)
   local r = rex.block.call(terminal, "pwd", { block_id = block_id })
   local pwd = r and r.pwd
-  if not pwd or pwd == "" then return nil end
+  if not pwd or pwd == "" then
+    local p = rex.block.call(terminal, "process", { block_id = block_id })
+    return p and p.foreground and p.foreground.cwd
+  end
   pwd = pwd:gsub("^file://[^/]*", "")
   return (pwd:gsub("%%(%x%x)", function(h) return string.char(tonumber(h, 16)) end))
 end
@@ -17,15 +21,21 @@ local function tab_action(key, name, title, command)
     title = title,
     run = function(ctx)
       local opts = { command = command, cwd = pane_cwd(ctx.block_id) }
-      local _, err = rex.session.new_window{
+      local w, err = rex.session.new_window{
         layout = rex.layout.block{ flavor = terminal .. ".shell", options = opts },
       }
       if err then error(err, 0) end
+      -- The server marks the new window active, but the app keeps showing the old tab.
+      if ctx.client_id then
+        rex.client.queue("session.select", { session_id = ctx.session_id, window_id = w.window_id })
+      end
     end,
   }
   rex.bind(key, name)
 end
 
+-- Replaces the built-in cmd+t, which opens in home when the pane runs claude.
+tab_action("cmd+t", "shell_tab", "New Tab", nil)
 tab_action("cmd+a", "claude_tab", "New Claude Tab", { "claude" })
 tab_action("cmd+shift+d", "claude_resume_tab", "Resume Claude Session", { "fish", "-c", "ccr --here" })
 tab_action("cmd+shift+z", "claude_yolo_tab", "New Claude Yolo Tab", { "fish", "-c", "cldy" })
