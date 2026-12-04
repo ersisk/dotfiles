@@ -448,8 +448,12 @@ final class Controller: NSObject, NSMenuDelegate {
     // Keyed by state file name; nil until the first reload so startup is silent.
     private var lastPhase: [String: Phase]?
     // Sockets whose list-panes last failed: with no tmux running that is every tick, so
-    // only the change is worth a log line.
+    // only the change is worth a log line. Touched only on pruneQueue.
     private var unreachable = Set<String>()
+    // prune shells out to tmux, ps and rex-front; on the main thread the hotkey
+    // waited behind them, so it runs here, one pass at a time.
+    private let pruneQueue = DispatchQueue(label: "agent-menubar.prune")
+    private var pruning = false
 
     // Fallback only, for entries whose tmux server cannot be reached at all.
     private let maxAge: TimeInterval = 24 * 3600
@@ -659,6 +663,23 @@ final class Controller: NSObject, NSMenuDelegate {
     // An unreachable tmux server falls back to age, so a tmux restart mid-session does
     // not wipe the list.
     private func prune() {
+        guard !pruning else { return }
+        pruning = true
+        let snapshot = sessions
+        let front = NSWorkspace.shared.frontmostApplication
+        let frontPid = front?.processIdentifier
+        let rexInFront = front?.bundleIdentifier == "com.superlogical.rex"
+        pruneQueue.async { [weak self] in
+            guard let self else { return }
+            let removed = self.prune(snapshot, front: frontPid, rexInFront: rexInFront)
+            DispatchQueue.main.async {
+                self.pruning = false
+                if removed { self.reload() }
+            }
+        }
+    }
+
+    private func prune(_ sessions: [Session], front: pid_t?, rexInFront: Bool) -> Bool {
         var probes: [String: (socket: String, panes: [PaneInfo])?] = [:]
         func probe(_ socket: String?) -> (socket: String, panes: [PaneInfo])? {
             let key = socket ?? ""
@@ -670,7 +691,6 @@ final class Controller: NSObject, NSMenuDelegate {
 
         // An attached session counts as seen only while the app showing it is in front:
         // tmux calls a pane active even when kitty sits behind Slack.
-        let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
         var frontSessions: [String: Set<String>] = [:]
         func shownInFront(_ socket: String) -> Set<String> {
             if let cached = frontSessions[socket] { return cached }
@@ -693,7 +713,7 @@ final class Controller: NSObject, NSMenuDelegate {
         func rexFrontBlock() -> String? {
             if let cached = rexFront { return cached }
             var block: String?
-            if NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.superlogical.rex",
+            if rexInFront,
                let out = capture(rexFrontTool, []),
                let obj = (try? JSONSerialization.jsonObject(with: Data(out.utf8))) as? [String: Any] {
                 block = obj["block_id"] as? String
@@ -705,6 +725,7 @@ final class Controller: NSObject, NSMenuDelegate {
         let ttys = agentTtys()
         let realPanes = Set(sessions.filter { !$0.isRecovered }.map(\.tmuxPane))
         var removed = false
+        var kept: [Session] = []
         let now = Date()
 
         for session in sessions {
@@ -755,11 +776,15 @@ final class Controller: NSObject, NSMenuDelegate {
                 try? FileManager.default.removeItem(at: session.file)
                 log("dropped \(session.project) [\(session.phase.rawValue)]: \(reason)")
                 removed = true
+            } else {
+                kept.append(session)
             }
         }
 
-        if removed { reload() }
-        if let ttys, let found = probe(nil) { recover(from: found, ttys: ttys) }
+        if let ttys, let found = probe(nil) {
+            recover(from: found, ttys: ttys, claimed: Set(kept.map(\.tmuxPane)))
+        }
+        return removed
     }
 
     // Clearing a finished entry is an acknowledgement, and it has to outlive this
@@ -808,8 +833,9 @@ final class Controller: NSObject, NSMenuDelegate {
     // coming. So a pane running an agent with no state file gets one written from what
     // tmux still knows. The hook stays the primary writer; this only fills gaps.
     //
-    private func recover(from probe: (socket: String, panes: [PaneInfo]), ttys: [String: String]) {
-        let claimed = Set(sessions.map(\.tmuxPane))
+    private func recover(
+        from probe: (socket: String, panes: [PaneInfo]), ttys: [String: String], claimed: Set<String>
+    ) {
 
         for pane in probe.panes
         where ttys[pane.ttyName] != nil && !claimed.contains(pane.id) {
