@@ -26,8 +26,14 @@ local function tab_action(key, name, title, command)
       }
       if err then error(err, 0) end
       -- The server marks the new window active, but the app keeps showing the old tab.
+      -- Selecting at once sometimes lands before the app knows the window, and actions
+      -- have no timer, so a detached shell selects it a moment later. Its PATH is the
+      -- bare system one, without the rex link.
       if ctx.client_id then
-        rex.client.queue("session.select", { session_id = ctx.session_id, window_id = w.window_id })
+        rex.exec.start{
+          "sh", "-c", '(sleep 0.2; PATH="$HOME/.local/bin:$PATH" rex -C "$1" do session.select session_id="$2" window_id="$3") </dev/null >/dev/null 2>&1 &',
+          "sh", ctx.client_id, ctx.session_id, w.window_id,
+        }:wait()
       end
     end,
   }
