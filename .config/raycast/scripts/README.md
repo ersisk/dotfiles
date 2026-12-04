@@ -6,12 +6,15 @@ the files where they are; unlike the AI Commands, these really are versioned.
 
 | Command | Hotkey | What it does |
 | --- | --- | --- |
+| Agent Cost | — | `agentcost` for today (or 24h / 7d / 30d), by key, repo, day, model or tool |
+| Agent Sessions | — | Search every agent session agent-menubar tracks, Enter jumps to its pane (an extension: `../agent-sessions`) |
 | Branch PR | `⌃⌥P` | Opens the GitHub PR of the branch in the active tmux pane |
 | Jump to Claude | `⌃⌥J` | Raises kitty on the Claude session that wants attention |
 | Search Vault Notes | `⌃⌥N` | Search `~/obsidian-vault` with a preview in Raycast, open the note in Neovide (an extension, not a script: `../obsidian-note`) |
 | Screen OCR | `⌃⌥O` | Select a screen region, copy the text to the clipboard (macOS Vision) |
 | Sesh Session | `⌃⌥S` | Raise kitty and switch to the matching sesh session |
 | Shortcut Panel | `⌃⌥/` | Raise kitty, open the shortcut panel in a tmux popup |
+| Ticket | — | Open `ticket <KEY>` (issue, PRs, branches, agent sessions) in a new tab of the front terminal |
 | Zen Window | `⌃⌥Z` | Open a new Zen window — normal or private — on the chosen aerospace workspace and Zen space |
 
 **The table above is also data:** `keys-panel.py` reads its Raycast rows from

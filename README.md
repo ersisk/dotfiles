@@ -144,7 +144,8 @@ there; see its README for the commands and their hotkeys.
 Search Vault Notes is a small local extension rather than a script, since a script
 command cannot show a list to pick from. Import it once — Raycast keeps it after
 the dev server stops — then give it its hotkey:
-`cd ~/.config/raycast/obsidian-note && npm install && npm run dev`.
+`cd ~/.config/raycast/obsidian-note && npm install && npm run dev`. Agent Sessions
+(`~/.config/raycast/agent-sessions`) is imported the same way.
 
 Recreate the Raycast AI commands by hand from `.config/raycast/ai-commands/` —
 Raycast keeps them in an encrypted database, so stow cannot install them.
