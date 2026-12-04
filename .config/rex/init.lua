@@ -63,14 +63,41 @@ local function run(ctx, argv)
   return r.stdout
 end
 
+-- Popup blocks are labelled with their action's title, which Rex shows as the
+-- popup's title and close_popups uses to tell them from ordinary panes.
+local popup_titles = {}
+
+-- Closes the active window's popups and reports whether one of them was `title`'s.
+local function close_popups(title)
+  local view = rex.session.view{}
+  local had = false
+  for _, win in ipairs(view and view.windows or {}) do
+    if win.window_id == view.active_window_id then
+      for _, layer in ipairs(win.layers or {}) do
+        local label = layer.kind == "floating" and layer.blocks and layer.blocks[1] and layer.blocks[1].label
+        if label and popup_titles[label] then
+          had = had or label == title
+          rex.session.close_layer{ layer_id = layer.layer_id }
+        end
+      end
+    end
+  end
+  return had
+end
+
 -- A popup terminal in the pane's directory; it closes when the command exits.
-local function popup(ctx, argv, bounds)
+-- One at a time per window, and the same key again closes it, like a tmux popup.
+local function popup(title, ctx, argv, bounds)
+  -- Read before closing: the key may come from inside the popup being closed.
+  local cwd = ctx and ctx.block_id and pane_cwd(ctx.block_id)
+  if close_popups(title) then return end
   local ok, err = rex.session.new_layer{
     bounds = bounds,
     focus = true,
     layout = rex.layout.block{
       flavor = terminal .. ".shell",
-      options = { command = argv, cwd = ctx and ctx.block_id and pane_cwd(ctx.block_id) },
+      label = title,
+      options = { command = argv, cwd = cwd },
     },
   }
   if ok == nil then error(err, 0) end
@@ -81,35 +108,42 @@ local function action(key, name, title, fn)
   rex.bind(key, name)
 end
 
-action("cmd+k", "sesh_pick", "Sesh Picker", function()
-  popup(nil, { sesh, "picker", "-Hds", "--preview", "--icons" }, { 0, 0, 1, 1 })
+local function popup_action(key, name, title, bounds, argv)
+  popup_titles[title] = true
+  action(key, name, title, function(ctx) popup(title, ctx, argv(ctx), bounds) end)
+end
+
+-- sesh previews with `rex capture -b` and no -s, which looks the block up only in
+-- REX_BLOCK's session; a non-block REX_BLOCK keeps sesh in Rex mode without that scope.
+popup_action("cmd+k", "sesh_pick", "Sesh Picker", { 0.06, 0.08, 0.88, 0.84 }, function()
+  return { "env", "REX_BLOCK=rex", sesh, "picker", "-Hds", "--preview", "--icons" }
 end)
 
 action("cmd+l", "sesh_last", "Sesh Last Session", function(ctx) run(ctx, { sesh, "last" }) end)
 
-action("cmd+o", "sesh_url", "Sesh Open URLs", function(ctx)
+popup_action("cmd+o", "sesh_url", "Sesh Open URLs", { 0.25, 0.1, 0.5, 0.8 }, function(ctx)
   if run(ctx, { sesh, "url", "--list", "--history", "2000" }):match("^%s*$") then
     error("No URLs in this pane", 0)
   end
-  popup(nil, { sesh, "url", "--history", "2000" }, { 0.25, 0.1, 0.5, 0.8 })
+  return { sesh, "url", "--history", "2000" }
 end)
 
 -- Mirrors the kitty -> tmux keys that open a popup or panel; the scripts are the
 -- tmux ones, which fall back to plain fzf and $PWD outside tmux.
-action("cmd+i", "pr_status", "PR Status", function(ctx)
-  popup(ctx, { tmux_dir .. "pr-status.sh" }, { 0.3, 0.3, 0.4, 0.3 })
+popup_action("cmd+i", "pr_status", "PR Status", { 0.3, 0.3, 0.4, 0.3 }, function()
+  return { tmux_dir .. "pr-status.sh" }
 end)
-action("cmd+shift+u", "worktree_panel", "Worktree Panel", function(ctx)
-  popup(ctx, { tmux_dir .. "worktree-panel.sh" }, { 0.04, 0.2, 0.92, 0.55 })
+popup_action("cmd+shift+u", "worktree_panel", "Worktree Panel", { 0.04, 0.2, 0.92, 0.55 }, function()
+  return { tmux_dir .. "worktree-panel.sh" }
 end)
-action("cmd+shift+o", "worktree_add", "New Worktree", function(ctx)
-  popup(ctx, { tmux_dir .. "worktree-add.sh" }, { 0.1, 0.2, 0.8, 0.6 })
+popup_action("cmd+shift+o", "worktree_add", "New Worktree", { 0.1, 0.2, 0.8, 0.6 }, function()
+  return { tmux_dir .. "worktree-add.sh" }
 end)
-action("cmd+b", "commit_message", "Commit Message", function(ctx)
-  popup(ctx, { "fish", "-c", "aimsg" }, { 0.1, 0.2, 0.8, 0.6 })
+popup_action("cmd+b", "commit_message", "Commit Message", { 0.1, 0.2, 0.8, 0.6 }, function()
+  return { "fish", "-c", "aimsg" }
 end)
-action("cmd+j", "keys_panel", "Shortcut List", function(ctx)
-  popup(ctx, { tmux_dir .. "keys-panel.sh" }, { 0.06, 0.1, 0.88, 0.8 })
+popup_action("cmd+j", "keys_panel", "Shortcut List", { 0.06, 0.1, 0.88, 0.8 }, function()
+  return { tmux_dir .. "keys-panel.sh" }
 end)
 action("cmd+shift+j", "agent_next", "Next Agent Needing Attention", function(ctx)
   run(ctx, { tmux_dir .. "agent-next.sh" })

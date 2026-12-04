@@ -60,8 +60,8 @@ MOVE_NODE = re.compile(r"^move-node-to-workspace (\S+)$")
 MD_ROW = re.compile(r"^\|(?P<cells>.+)\|$")
 # "⌃⌥J" -> modifier run + base key
 GLYPH_RUN = re.compile(r"^(?P<mods>[⌘⇧⌃⌥]+)(?P<base>.+)$")
-# init.lua: tab_action("cmd+a", "claude_tab", "New Claude Tab", ...) and action(...)
-REX_BIND = re.compile(r'^(?:tab_)?action\("(?P<key>[^"]+)",\s*"[^"]+",\s*"(?P<title>[^"]+)"')
+# init.lua: tab_action("cmd+a", "claude_tab", "New Claude Tab", ...), action(...) and popup_action(...)
+REX_BIND = re.compile(r'^(?:tab_|popup_)?action\("(?P<key>[^"]+)",\s*"[^"]+",\s*"(?P<title>[^"]+)"')
 
 PREFIX = "^a"
 # read via fzf --ansi; visually separates alias rows from shortcuts
@@ -275,7 +275,7 @@ def parse_raycast():
 
 
 def parse_rex():
-    """The keys init.lua binds through its tab_action and action helpers."""
+    """The keys init.lua binds through its tab_action, action and popup_action helpers."""
     try:
         with open(REX_INIT, encoding="utf-8") as fh:
             lines = fh.read().splitlines()
