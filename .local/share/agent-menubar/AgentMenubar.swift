@@ -454,6 +454,10 @@ final class Controller: NSObject, NSMenuDelegate {
     // waited behind them, so it runs here, one pass at a time.
     private let pruneQueue = DispatchQueue(label: "agent-menubar.prune")
     private var pruning = false
+    // A request that lands mid-pass may carry news the pass already missed.
+    private var pruneAgain = false
+    private let rexBin = NSHomeDirectory() + "/.local/bin/rex"
+    private var pendingRexPrune: DispatchWorkItem?
 
     // Fallback only, for entries whose tmux server cannot be reached at all.
     private let maxAge: TimeInterval = 24 * 3600
@@ -482,6 +486,7 @@ final class Controller: NSObject, NSMenuDelegate {
         reload()
         prune()
         startWatching()
+        watchRex()
         registerHotKey()
 
         // Switching to the terminal is the moment a finished session gets seen; without
@@ -523,6 +528,54 @@ final class Controller: NSObject, NSMenuDelegate {
         let work = DispatchWorkItem { [weak self] in self?.reload() }
         pending = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.08, execute: work)
+    }
+
+    // A tab or session switch in Rex is when a finished Rex session gets seen; the
+    // server reports it as it happens, where the timer would wait up to a full tick.
+    private func watchRex() {
+        guard FileManager.default.isExecutableFile(atPath: rexBin) else { return }
+        let proc = Process()
+        let pipe = Pipe()
+        proc.executableURL = URL(fileURLWithPath: rexBin)
+        proc.arguments = ["--autostart=false", "events", "--all", "--json"]
+        proc.standardOutput = pipe
+        proc.standardError = FileHandle.nullDevice
+
+        var buffer = Data()
+        pipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
+            let chunk = handle.availableData
+            guard !chunk.isEmpty else {
+                handle.readabilityHandler = nil
+                return
+            }
+            buffer.append(chunk)
+            var switched = false
+            while let newline = buffer.firstIndex(of: 0x0A) {
+                // Substring checks, not JSON: every rex call anywhere is a client_joined
+                // and client_left pair on this stream.
+                let line = String(decoding: buffer[..<newline], as: UTF8.self)
+                buffer.removeSubrange(...newline)
+                if line.contains("\"active_window_changed\"") || line.contains("\"size_changed\"") {
+                    switched = true
+                }
+            }
+            if switched { DispatchQueue.main.async { self?.rexViewChanged() } }
+        }
+        // The stream ends when the server goes away, as it does on every Rex update.
+        proc.terminationHandler = { [weak self] _ in
+            DispatchQueue.main.asyncAfter(deadline: .now() + 5) { self?.watchRex() }
+        }
+        do { try proc.run() } catch { log("rex events failed to start: \(error)") }
+    }
+
+    // One switch arrives as several events; the debounce also lets the app finish
+    // showing the new block before rex-front asks which one it is.
+    private func rexViewChanged() {
+        guard sessions.contains(where: { !$0.rexBlock.isEmpty && $0.phase.clearsWhenSeen }) else { return }
+        pendingRexPrune?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.prune() }
+        pendingRexPrune = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: work)
     }
 
     private func reload() {
@@ -663,7 +716,10 @@ final class Controller: NSObject, NSMenuDelegate {
     // An unreachable tmux server falls back to age, so a tmux restart mid-session does
     // not wipe the list.
     private func prune() {
-        guard !pruning else { return }
+        guard !pruning else {
+            pruneAgain = true
+            return
+        }
         pruning = true
         let snapshot = sessions
         let front = NSWorkspace.shared.frontmostApplication
@@ -675,6 +731,10 @@ final class Controller: NSObject, NSMenuDelegate {
             DispatchQueue.main.async {
                 self.pruning = false
                 if removed { self.reload() }
+                if self.pruneAgain {
+                    self.pruneAgain = false
+                    self.prune()
+                }
             }
         }
     }
