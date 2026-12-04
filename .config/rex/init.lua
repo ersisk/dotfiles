@@ -43,7 +43,8 @@ end
 -- Replaces the built-in cmd+t, which opens in home when the pane runs claude.
 tab_action("cmd+t", "shell_tab", "New Tab", nil)
 tab_action("cmd+a", "claude_tab", "New Claude Tab", { "claude" })
-tab_action("cmd+shift+d", "claude_resume_tab", "Resume Claude Session", { "fish", "-c", "ccr --here" })
+-- Not cmd+shift+d: that is Rex's Split Down.
+tab_action("cmd+shift+r", "claude_resume_tab", "Resume Claude Session", { "fish", "-c", "ccr --here" })
 tab_action("cmd+shift+z", "claude_yolo_tab", "New Claude Yolo Tab", { "fish", "-c", "cldy" })
 tab_action("ctrl+cmd+k", "kilo_tab", "New Kilo Tab", { "kilo" })
 tab_action("cmd+shift+k", "kilo_resume_tab", "Resume Kilo Session", { "fish", "-c", "kcr --here" })
