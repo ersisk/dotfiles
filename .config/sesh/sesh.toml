@@ -85,8 +85,8 @@ name = "💼 Main"
 alias = "gc"
 alias_auto_connect = true
 path = "$WORK_MAIN"
-# One window: gh dash on top, pr-dash in a pane below (main-dash, tmux or Rex).
-startup_command = "main-dash; clear; gh dash"
+# One window running pr-dash; main-dash names it (tmux or Rex).
+startup_command = "main-dash; clear; pr-dash"
 
 [[session]]
 name = "💼 Notif"
